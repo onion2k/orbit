@@ -8,7 +8,7 @@ import {LayerEngine,type LayerSnapshot} from './LayerEngine';
 import {LayerPanel} from './LayerPanel';
 import {LayerPosition} from './LayerPosition';
 import {positionOf,snapPoint,cleanPoint,fitViewport,zoomViewport,pinchViewport,initialViewport,initialGrid,type Viewport,type GridSettings} from './placement';
-import {appearanceOf,type Appearance} from './appearance';
+import {appearanceOf,DEFAULT_SAND_COLOR,type Appearance} from './appearance';
 import type {StudioRenderer} from './StudioRenderer';
 import {AUTOSAVE_KEY,readAutosave,parseProject,serializeProject,type Project} from './project';
 import './style.css';
@@ -24,7 +24,7 @@ function App(){
  const[layers,setLayers]=useState<Layer[]>(()=>recovery.project?.layers??[createLayer()]);
  const[selectedId,setSelectedId]=useState(recovery.project?.selectedId??layers[0].id);
  const[snapshots,setSnapshots]=useState<Record<string,LayerSnapshot>>({});
- const[running,setRunning]=useState(!recovery.project),[finishing,setFinishing]=useState(false),[show,setShow]=useState(recovery.project?.show??true),[speed,setSpeed]=useState(recovery.project?.speed??1),[activePen,setActivePen]=useState(0),[background,setBackground]=useState(recovery.project?.background??'#fcfaf5'),[mobilePanel,setMobilePanel]=useState<MobilePanel|null>(null),[mobileExpanded,setMobileExpanded]=useState(false);
+ const[running,setRunning]=useState(!recovery.project),[finishing,setFinishing]=useState(false),[show,setShow]=useState(recovery.project?.show??true),[speed,setSpeed]=useState(recovery.project?.speed??1),[activePen,setActivePen]=useState(0),[background,setBackground]=useState(recovery.project?.background??'#fcfaf5'),[sandColor,setSandColor]=useState(recovery.project?.sandColor??DEFAULT_SAND_COLOR),[mobilePanel,setMobilePanel]=useState<MobilePanel|null>(null),[mobileExpanded,setMobileExpanded]=useState(false);
  const canvas=useRef<HTMLCanvasElement>(null),lastTime=useRef(0),lastPulse=useRef(0);
  const studio=useRef<StudioRenderer|null>(null),exportingRef=useRef(false);
  const[backendChoice,setBackendChoice]=useState<'auto'|'webgl'>(()=>new URLSearchParams(location.search).get('renderer')==='webgl'?'webgl':'auto');
@@ -38,7 +38,7 @@ function App(){
  const[projectError,setProjectError]=useState(recovery.error),[opening,setOpening]=useState(false);
  function captureProject():Project{
   const distances:Record<string,number>=Object.create(null);for(const layer of layers){const r=engine.runtimes.get(layer.id);distances[layer.id]=r?.restoreDistance??r?.distance??0;}
-  return{format:'orbit-project',version:1,savedAt:new Date().toISOString(),layers,distances,selectedId,background,show,speed,viewAngle:'overhead',viewport:viewportRef.current,grid};
+  return{format:'orbit-project',version:1,savedAt:new Date().toISOString(),layers,distances,selectedId,background,sandColor,show,speed,viewAngle:'overhead',viewport:viewportRef.current,grid};
  }
  const captureRef=useRef(captureProject);captureRef.current=captureProject;
  useEffect(()=>{
@@ -63,7 +63,7 @@ function App(){
    // Keep the current project recoverable before replacing it.
    try{localStorage.setItem('orbit.project.before-open.v1',serializeProject(captureRef.current()));}catch{}
    drag.current=null;pinch.current=null;touches.current.clear();engine.draggingLayer=null;engine.restore(project.layers,project.distances);
-   setLayers(project.layers);setSelectedId(project.selectedId);setActivePen(0);setBackground(project.background);setShow(project.show);setSpeed(project.speed);setView(project.viewport);setGrid(project.grid);setRunning(false);setFinishing(false);setSnapshots(engine.snapshots());autosaveBlocked.current=false;lastSaved.current='';setProjectError('');setProjectMessage('Project opened · paused');
+   setLayers(project.layers);setSelectedId(project.selectedId);setActivePen(0);setBackground(project.background);setSandColor(project.sandColor);setShow(project.show);setSpeed(project.speed);setView(project.viewport);setGrid(project.grid);setRunning(false);setFinishing(false);setSnapshots(engine.snapshots());autosaveBlocked.current=false;lastSaved.current='';setProjectError('');setProjectMessage('Project opened · paused');
   }catch(error){setProjectError(`Couldn’t open project. ${error instanceof Error?error.message:'Please try another file.'}`);}
   finally{setOpening(false);if(projectInput.current)projectInput.current.value='';}
  }
@@ -103,7 +103,7 @@ function App(){
    const el=canvas.current;if(!el){frame=requestAnimationFrame(tick);return;}
    const dt=lastTime.current?Math.min((time-lastTime.current)/1000,.06):0;lastTime.current=time;
    if(!exportingRef.current)engine.advance(dt,running&&!drag.current,finishing&&!drag.current,speed);
-   try{studio.current?.render({engine,layers,selectedId,activePen,show,background,viewport,grid});}
+   try{studio.current?.render({engine,layers,selectedId,activePen,show,background,sandColor,viewport,grid});}
    catch{studio.current?.dispose();studio.current=null;if(backendChoice==='auto')setBackendChoice('webgl');else setGraphics({state:'error',backend:'',message:'Graphics stopped. Retry to restore the view.'});}
    if(time-lastPulse.current>100){setSnapshots(engine.snapshots());lastPulse.current=time;}
    if(finishing&&!engine.hasWork())setFinishing(false);
@@ -111,7 +111,7 @@ function App(){
    frame=requestAnimationFrame(tick);
   }
   frame=requestAnimationFrame(tick);return()=>cancelAnimationFrame(frame);
- },[engine,layers,selectedId,running,finishing,speed,show,background,activePen,backendChoice,viewport,grid]);
+ },[engine,layers,selectedId,running,finishing,speed,show,background,sandColor,activePen,backendChoice,viewport,grid]);
  useEffect(()=>{
   const el=canvas.current;if(!el)return;
   const wheel=(event:WheelEvent)=>{if(exportingRef.current||!studio.current)return;event.preventDefault();const current=viewportRef.current,anchor=studio.current.worldAtScreen(event.clientX,event.clientY)??current.center;setView(zoomViewport(current,Math.exp(Math.max(-300,Math.min(300,event.deltaY))*.0015),anchor));};
@@ -186,7 +186,7 @@ function App(){
   const current=drag.current;if(current){if(current.kind==='pen'&&current.edited)engine.restart(current.id);engine.draggingLayer=null;drag.current=null;if(e.currentTarget.hasPointerCapture(e.pointerId))e.currentTarget.releasePointerCapture(e.pointerId);setRunning(current.running);setFinishing(current.finishing);setSnapshots(engine.snapshots());}}
  async function exportPNG(){
   if(!studio.current||exportingRef.current)return;exportingRef.current=true;setExporting(true);setExportError('');
-  try{engine.sync(layers);studio.current.render({engine,layers,selectedId,activePen,show,background,viewport,grid});const blob=await studio.current.exportPNG(),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='orbit-material-study.png';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}
+  try{engine.sync(layers);studio.current.render({engine,layers,selectedId,activePen,show,background,sandColor,viewport,grid});const blob=await studio.current.exportPNG(),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='orbit-material-study.png';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}
   catch{setExportError('Couldn’t save the image. Please try again.');}
   finally{exportingRef.current=false;setExporting(false);}
  }
@@ -214,7 +214,7 @@ function App(){
    <div className="grid-tools"><label><input type="checkbox" checked={grid.visible} disabled={exporting} onChange={e=>setGrid(old=>({...old,visible:e.target.checked}))}/> Show grid</label><label><input type="checkbox" checked={grid.snap} disabled={exporting} onChange={e=>setGrid(old=>({...old,snap:e.target.checked,visible:e.target.checked?true:old.visible}))}/> Snap to grid</label><select aria-label="Grid spacing" value={grid.size} disabled={exporting} onChange={e=>setGrid(old=>({...old,size:+e.target.value}))}>{[10,25,50,100].map(n=><option key={n} value={n}>{n} units</option>)}</select></div>
    <div className="underbar"><label><input type="checkbox" checked={show} onChange={e=>setShow(e.target.checked)}/> Show mechanism</label><span>{mesh?`${mesh.trackCount} : ${mesh.gearCount} teeth · `:''}playback controls visible layers</span></div>
    </div><div className="panel-pattern">
-   <section className="control-section material-panel" aria-label="Layer material"><div className="section-title">MATERIAL / SELECTED LAYER</div><div className="segmented"><button aria-pressed={appearance.kind==='ink'} className={appearance.kind==='ink'?'selected':''} onClick={()=>changeAppearance({kind:'ink'})}>Ink</button><button aria-pressed={appearance.kind==='wire'} className={appearance.kind==='wire'?'selected':''} onClick={()=>changeAppearance({kind:'wire'})}>Metal wire</button></div>{appearance.kind==='wire'&&<><NumericSlider label="Wire diameter" name="wire-diameter" min={.5} max={10} step={.1} value={appearance.diameter} onChange={diameter=>changeAppearance({diameter})}/><label className="material-finish">Metal finish<select aria-label="Metal finish" value={appearance.finish} onChange={e=>changeAppearance({finish:e.target.value as Appearance['finish']})}><option value="colors">Pen colors</option><option value="copper">Copper</option><option value="silver">Silver</option><option value="gold">Gold</option></select></label><NumericSlider label="Surface roughness" name="roughness" min={.08} max={.8} step={.01} value={appearance.roughness} onChange={roughness=>changeAppearance({roughness})}/></>}<p className="control-hint">Materials keep your drawing progress. Layers are stacked in height; self-crossings are joined visually.</p></section>
+   <section className="control-section material-panel" aria-label="Layer material"><div className="section-title">DRAWING STYLE</div><div className="segmented"><button aria-pressed={appearance.kind==='ink'} className={appearance.kind==='ink'?'selected':''} onClick={()=>changeAppearance({kind:'ink'})}>Ink</button><button aria-pressed={appearance.kind==='sand'} className={appearance.kind==='sand'?'selected':''} onClick={()=>changeAppearance({kind:'sand'})}>Zen Garden</button></div>{appearance.kind==='sand'&&<><NumericSlider label="Groove width" name="groove-width" min={1} max={16} step={.1} value={appearance.grooveWidth} onChange={grooveWidth=>changeAppearance({grooveWidth})}/><NumericSlider label="Groove depth" name="groove-depth" min={.2} max={2} step={.05} value={appearance.grooveDepth} onChange={grooveDepth=>changeAppearance({grooveDepth})}/><label className="background sand-color">Sand color<input aria-label="Sand color" type="color" value={sandColor} onChange={e=>setSandColor(e.target.value)}/></label></>}<p className="control-hint">{appearance.kind==='sand'?'Pens rake channels into textured sand, leaving softly raised edges. Sand color applies to the whole garden.':'Pens follow the gear in your chosen colors.'} Changing style keeps your drawing progress.</p></section>
    <section className="control-section"><div className="section-title">01 / THE MECHANISM</div><label className="field-title">Fixed path</label><div className="shape-grid">{shapes.map((shape,i)=><button className={s.shape===shape?'selected':''} key={shape} onClick={()=>update('shape',shape)}><span>{icons[i]}</span>{shape}</button>)}</div><label className="field-title">Moving gear</label><div className="segmented">{['Circle','Oval'].map(g=><button className={s.gear===g?'selected':''} key={g} onClick={()=>update('gear',g)}>{g==='Circle'?'◯':'⬭'} {g}</button>)}</div><label className="field-title">Contact</label><div className="segmented"><button className={!s.outside?'selected':''} onClick={()=>update('outside',false)}>Inside</button><button className={s.outside?'selected':''} onClick={()=>update('outside',true)}>Outside</button></div>
     {slider('Gear radius','size',8,240)}<p className="mesh-readout" role="status">{mesh?`${mesh.trackCount} path teeth · ${mesh.gearCount} gear teeth`: 'Preparing mechanism…'}<br/>{mesh?`Actual radius ${mesh.gear.a.toFixed(2)} · pitch ${mesh.pitch.toFixed(2)}`:''}</p>{slider('Tooth spacing','toothPitch',4,36)}{s.gear==='Oval'&&slider('Oval aspect ratio','aspect',.2,1,.01)}{!['Circle','Oval','Flower'].includes(s.shape)&&slider('Corner rounding','rounding',.02,.45,.01)}{['Star','Flower','Rounded polygon'].includes(s.shape)&&slider('Points / petals','detail',3,16)}{slider('Revolutions','turns',1,250,1,MAX_REVOLUTIONS)}<div className="cycle-control"><span>Full cycle: {cycleLaps} {cycleLaps===1?'lap':'laps'}</span><button disabled={!mesh} onClick={()=>update('turns',cycleLaps)}>Use full cycle</button></div><p className="control-hint">Type up to 10,000 laps. Increasing the duration continues this layer’s drawing.</p>
     {clearance?.state==='error'&&<div className="warning" role="status">Couldn’t check contact. Change a mechanism setting to retry.</div>}{clearance?.state==='ready'&&!clearance.fits&&<div className="warning" role="status">{clearance.pitchFits?'The teeth have insufficient clearance. Try finer tooth spacing, a rounder gear, or a smaller radius.':'This gear intersects the path. Reduce its radius, increase corner rounding, or try outside contact.'} This layer is paused.</div>}

@@ -8,15 +8,17 @@ import {
 import {RoomEnvironment} from 'three/addons/environments/RoomEnvironment.js';
 import {TubeStream} from './TubeStream';
 import {InkMaterial} from './InkMaterial';
+import {SandMaterial} from './SandMaterial';
+import {SandStream} from './SandStream';
 import {displayPixelRatio,INK_RADIUS} from './renderQuality';
 import {CogMechanism} from './CogMechanism';
-import {appearanceOf,strandColor,layerHeights} from './appearance';
+import {appearanceOf,layerHeights,DEFAULT_SAND_COLOR} from './appearance';
 import {poseAt,penAt,type Point} from './geometry';
 import type {LayerEngine,Runtime} from './LayerEngine';
 import type {Layer} from './layers';
 import {positionOf,initialViewport,fitViewport,gridSegments,type Viewport,type GridSettings} from './placement';
-export type Frame={engine:LayerEngine;layers:Layer[];selectedId:string;activePen:number;show:boolean;background:string;viewport?:Viewport;grid?:GridSettings};
-type Drawing={runtime:Runtime;group:Group;streams:TubeStream[];materials:Material[];geometryKey:string;paths:Point[][]};
+export type Frame={engine:LayerEngine;layers:Layer[];selectedId:string;activePen:number;show:boolean;background:string;sandColor?:string;viewport?:Viewport;grid?:GridSettings};
+type Drawing={runtime:Runtime;group:Group;streams:(TubeStream|SandStream)[];materials:Material[];geometryKey:string;paths:Point[][]};
 const nextFrame=()=>new Promise<void>(resolve=>requestAnimationFrame(()=>resolve()));
 export class StudioRenderer{
  readonly renderer:WebGPURenderer;
@@ -24,7 +26,9 @@ export class StudioRenderer{
  readonly camera=new OrthographicCamera(-310,310,310,-310,.1,5000);
  readonly backend:'WebGPU'|'WebGL2';
  private drawings=new Map<string,Drawing>();
- private surface:Mesh<PlaneGeometry,MeshStandardNodeMaterial>;
+ private surface:Mesh<PlaneGeometry,MeshStandardNodeMaterial|SandMaterial>;
+ private paperMaterial=new MeshStandardNodeMaterial({color:'#fcfaf5',roughness:.95,metalness:0});
+ private sandMaterial=new SandMaterial(DEFAULT_SAND_COLOR);
  private light:DirectionalLight;
  private fill:DirectionalLight;
  private grid=new Group();private gridKey='';
@@ -40,7 +44,7 @@ export class StudioRenderer{
  private constructor(renderer:WebGPURenderer,environment:RenderTarget){
   this.renderer=renderer;this.environment=environment;this.backend=renderer.coordinateSystem===WebGPUCoordinateSystem?'WebGPU':'WebGL2';
   this.scene.environment=environment.texture;this.scene.environmentIntensity=1.1;
-  this.surface=new Mesh(new PlaneGeometry(6000,6000),new MeshStandardNodeMaterial({color:'#fcfaf5',roughness:.95,metalness:0}));this.surface.position.z=-.1;this.surface.receiveShadow=true;this.scene.add(this.surface);
+  this.surface=new Mesh(new PlaneGeometry(6000,6000),this.paperMaterial);this.surface.position.z=-.1;this.surface.receiveShadow=true;this.scene.add(this.surface);
   this.scene.add(new HemisphereLight('#ffffff','#b3aea2',1.2));
   this.light=new DirectionalLight('#fff7e7',3);this.light.position.set(-200,300,600);this.light.castShadow=true;
   this.light.shadow.mapSize.set(1024,1024);this.light.shadow.bias=-.0002;this.light.shadow.normalBias=.12;this.light.shadow.camera.near=1;this.light.shadow.camera.far=2200;this.scene.add(this.light);this.scene.add(this.light.target);
@@ -61,8 +65,8 @@ export class StudioRenderer{
  }
  private removeDrawing(id:string){const d=this.drawings.get(id);if(!d)return;for(const stream of d.streams)stream.dispose();d.materials.forEach(material=>material.dispose());this.scene.remove(d.group);this.drawings.delete(id);}
  private makeDrawing(runtime:Runtime,key:string){
-  const a=appearanceOf(runtime.layer),materials=runtime.layer.pens.map(pen=>a.kind==='wire'?new MeshStandardNodeMaterial({color:strandColor(a,pen.color),metalness:.92,roughness:a.roughness}):new InkMaterial(pen.color));
-  const radius=a.kind==='wire'?a.diameter/2:INK_RADIUS,group=new Group(),streams=runtime.paths.map((path,i)=>new TubeStream(path,materials[i],radius,a.kind==='wire'?radius:.025,a.kind==='wire'));streams.forEach(stream=>group.add(stream.group));
+  const a=appearanceOf(runtime.layer),materials=runtime.layer.pens.map(pen=>a.kind==='sand'?new SandMaterial(this.last?.sandColor??DEFAULT_SAND_COLOR,true):new InkMaterial(pen.color));
+  const group=new Group(),streams=runtime.paths.map((path,i)=>a.kind==='sand'?new SandStream(path,materials[i],a.grooveWidth,a.grooveDepth):new TubeStream(path,materials[i],INK_RADIUS,.025,false));streams.forEach(stream=>group.add(stream.group));
   const drawing={runtime,group,streams,materials,geometryKey:key,paths:runtime.paths};this.drawings.set(runtime.layer.id,drawing);this.scene.add(group);return drawing;
  }
  private sync(frame:Frame,unlimited=false){
@@ -70,19 +74,21 @@ export class StudioRenderer{
   this.heights=layerHeights(frame.layers);let budget=unlimited?Infinity:6500,pending=0;
   for(const layer of frame.layers){
    const runtime=frame.engine.runtimes.get(layer.id);if(!runtime)continue;
-   const a=appearanceOf(layer),key=`${a.kind}|${a.diameter}`;let drawing=this.drawings.get(layer.id);
+   const a=appearanceOf(layer),key=`${a.kind}|${a.grooveWidth}|${a.grooveDepth}`;let drawing=this.drawings.get(layer.id);
    if(drawing&&(drawing.runtime!==runtime||drawing.geometryKey!==key||drawing.paths!==runtime.paths)){this.removeDrawing(layer.id);drawing=undefined;}
    if(!drawing)drawing=this.makeDrawing(runtime,key);
    const position=positionOf(layer);drawing.group.visible=layer.visible&&layer.opacity>0;drawing.group.position.set(position.x,-position.y,this.heights.get(layer.id)??0);
    drawing.materials.forEach((material,i)=>{
-    const m=material as MeshStandardNodeMaterial;m.color.set(strandColor(a,layer.pens[i].color));m.opacity=layer.opacity;m.transparent=layer.opacity<1;m.depthWrite=layer.opacity===1;
-    if(a.kind==='wire')m.roughness=a.roughness;
+    const m=material as InkMaterial|SandMaterial;
+    if(m instanceof SandMaterial)m.setColor(frame.sandColor??DEFAULT_SAND_COLOR);else m.color.set(layer.pens[i].color);
+    m.opacity=layer.opacity;m.transparent=layer.opacity<1;m.depthWrite=layer.opacity===1;
    });
    if(!drawing.group.visible)continue;
    for(const stream of drawing.streams){const before=stream.pending;if(budget>0)stream.sync(budget);budget-=before-stream.pending;pending+=stream.pending;}
   }
-  this.surface.material.color.set(frame.background);this.scene.background=new Color(frame.background);
-  this.syncGrid(frame);return pending;
+  const garden=frame.layers.some(layer=>layer.visible&&layer.opacity>0&&appearanceOf(layer).kind==='sand'),color=garden?(frame.sandColor??DEFAULT_SAND_COLOR):frame.background;
+  this.paperMaterial.color.set(frame.background);this.sandMaterial.setColor(color);this.surface.material=garden?this.sandMaterial:this.paperMaterial;this.surface.receiveShadow=!garden;this.scene.background=new Color(color);
+  this.syncGrid({...frame,background:color});return pending;
  }
  private clearGrid(){
   for(const child of this.grid.children){const line=child as LineSegments;line.geometry.dispose();(line.material as Material).dispose();}this.grid.clear();
@@ -111,7 +117,7 @@ export class StudioRenderer{
   if(this.cogs?.runtime!==r||this.cogs.penCount!==r.layer.pens.length){
    this.cogs?.dispose();this.mechanism.clear();this.cogs=new CogMechanism(r);this.mechanism.add(this.cogs.group);
   }
-  const position=positionOf(r.layer),appearance=appearanceOf(r.layer);this.mechanism.position.set(position.x,-position.y,(this.heights.get(r.layer.id)??0)+(appearance.kind==='wire'?appearance.diameter*.5:.1)+1);this.handleZ=this.mechanism.position.z+3;
+  const position=positionOf(r.layer),appearance=appearanceOf(r.layer);this.mechanism.position.set(position.x,-position.y,(this.heights.get(r.layer.id)??0)+(appearance.kind==='sand'?appearance.grooveDepth*.3:.1)+1);this.handleZ=this.mechanism.position.z+3;
   this.cogs.update(r.distance,r.layer.pens,(this.camera.top-this.camera.bottom)/Math.max(1,this.height),frame.activePen);
  }
  render(frame:Frame){
@@ -169,5 +175,5 @@ export class StudioRenderer{
    return await new Promise<Blob>((resolve,reject)=>canvas.toBlob(blob=>blob?resolve(blob):reject(new Error('PNG creation failed.'))));
   }finally{this.renderer.setOutputRenderTarget(null);target.dispose();this.exporting=false;if(!this.disposed){this.configureCamera(this.width,this.height,frame);this.updateMechanism(frame);}}
  }
- dispose(){if(this.disposed)return;this.disposed=true;for(const id of this.drawings.keys())this.removeDrawing(id);this.cogs?.dispose();this.mechanism.clear();this.clearGrid();this.surface.geometry.dispose();this.surface.material.dispose();this.environment.dispose();void this.renderer.dispose();}
+ dispose(){if(this.disposed)return;this.disposed=true;for(const id of this.drawings.keys())this.removeDrawing(id);this.cogs?.dispose();this.mechanism.clear();this.clearGrid();this.surface.geometry.dispose();this.paperMaterial.dispose();this.sandMaterial.dispose();this.environment.dispose();void this.renderer.dispose();}
 }

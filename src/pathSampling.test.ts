@@ -11,7 +11,7 @@ test('sampling includes a non-grid endpoint and bounds long-cycle storage',()=>{
  const length=20_000_000,step=pathSampleStep(length),samples=sampleDistances(0,length,step,length);
  assert.ok(samples.length<MAX_PATH_POINTS);assert.equal(samples.at(-1),length);
 });
-test('wire rings have the requested radius and unit normals, including stationary points',()=>{
+test('tube rings have the requested radius and unit normals, including stationary points',()=>{
  const points=[{x:0,y:0},{x:0,y:0},{x:4,y:0}],positions=new Float32Array(24),normals=new Float32Array(24);
  for(let i=0;i<points.length;i++){
   const tangent=pathTangent(points,i);assert.ok(Number.isFinite(tangent.x)&&Number.isFinite(tangent.y));

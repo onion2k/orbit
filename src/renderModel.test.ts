@@ -7,7 +7,7 @@ function ready(engine:LayerEngine){for(const runtime of engine.runtimes.values()
 test('material changes retain sampled paths and per-layer progress',()=>{
  const engine=new LayerEngine(),a=createLayer(),b=createLayer(1,[a]);engine.sync([a,b]);ready(engine);engine.advance(.5,true,false,1);
  const before=engine.runtimes.get(a.id)!,paths=before.paths,distance=before.distance;
- const changed={...a,appearance:{...appearanceOf(a),diameter:7,finish:'gold' as const}};engine.sync([changed,b]);
+ const changed={...a,appearance:{...appearanceOf(a),kind:'sand' as const,grooveWidth:7,grooveDepth:1.2}};engine.sync([changed,b]);
  assert.equal(engine.runtimes.get(a.id)!.paths,paths);assert.equal(before.distance,distance);
  engine.sync([{...changed,settings:{...a.settings,size:70}},b]);
  assert.equal(engine.runtimes.get(a.id)!.distance,0);assert.ok(engine.runtimes.get(b.id)!.distance>0);engine.dispose();
@@ -28,5 +28,5 @@ test('layer order determines physical height and hidden layers leave no gap',()=
  const a=createLayer(),b=createLayer(1,[a]);let heights=layerHeights([a,b]);assert.ok(heights.get(b.id)!>heights.get(a.id)!);
  heights=layerHeights([b,a]);assert.ok(heights.get(a.id)!>heights.get(b.id)!);
  assert.equal(layerHeights([{...a,visible:false},b]).get(b.id),layerHeights([b]).get(b.id));
- const copy=duplicateLayer(a,[a]);copy.appearance!.diameter=9;assert.equal(a.appearance!.diameter,2.4);
+ const copy=duplicateLayer(a,[a]);copy.appearance!.grooveWidth=9;assert.equal(a.appearance!.grooveWidth,6.4);
 });

@@ -1,6 +1,6 @@
 # Orbit — GPU material studio
 
-An interactive browser prototype for rolling-contact patterns rendered as ink or illuminated metal wire.
+An interactive browser prototype for rolling-contact patterns rendered as ink or raked Zen Garden sand.
 
 ## Run
 
@@ -18,23 +18,23 @@ npm test
 
 ## Try it
 
-Choose a preset, then change the fixed path, moving gear, inside/outside contact, and tooth spacing. The mechanism is visible by default. Pause to inspect it; drag a colored pen point to change its position. Mechanism and pen changes restart the drawing. Increasing revolutions continues the existing trace; shortening below the current progress restarts it. Finish renders quickly in cancellable chunks while showing progress. Save PNG renders the current material scene at 2048 × 2048, including lighting and shadows, without the mechanism overlay.
+Choose a preset, then change the fixed path, moving gear, inside/outside contact, and tooth spacing. The mechanism is visible by default. Pause to inspect it; drag a colored pen point to change its position. Mechanism and pen changes restart the drawing. Increasing revolutions continues the existing trace; shortening below the current progress restarts it. Finish renders quickly in cancellable chunks while showing progress. Save PNG renders the current material scene at 2048 × 2048, including the selected drawing style and sand texture, without the mechanism overlay.
 
-The proof includes a WebGPU canvas with automatic WebGL2 fallback, live metal wire, visible meshing tooth outlines, all eight path families, circle and oval moving gears, up to six colored pens, background colors, speed adjustment, and finite drawing durations. It has a desktop sidebar and a canvas-first phone layout with a bottom toolbar for Layers, Pattern, Pens, and Project. Phone settings open in compact, expandable panels without resizing the canvas; playback remains on the drawing screen.
+The proof includes a WebGPU canvas with automatic WebGL2 fallback, live ink and raked sand, visible meshing tooth outlines, all eight path families, circle and oval moving gears, up to six colored pens, background colors, speed adjustment, and finite drawing durations. It has a desktop sidebar and a canvas-first phone layout with a bottom toolbar for Layers, Pattern, Pens, and Project. Phone settings open in compact, expandable panels without resizing the canvas; playback remains on the drawing screen.
 
 ## GPU rendering and materials
 
 The studio uses Three.js WebGPURenderer, which prefers WebGPU and automatically falls back to WebGL2. Both backends use the same scene, materials, lighting, gear overlays, layer stack, and PNG export. See the [renderer documentation](https://threejs.org/docs/pages/WebGPURenderer.html).
 
-**Ink is the default** on first load and for new layers. Choose **Metal wire** or **Ink** independently for each layer. Metal wire has adjustable diameter, surface roughness, and pen-color, copper, silver, or gold finishes. Changing a material preserves the generated path and drawing progress. The paper color controls a lit surface, so its rendered appearance is affected by lighting.
+**Ink is the default** on first load and for new layers. Choose **Zen Garden** or **Ink** independently for each layer. Zen Garden rakes shaded channels with raised sand banks into a textured surface. Groove width and depth are adjustable per layer; Sand color applies to the whole garden. The garden surface appears while any sand layer is visible; hiding all sand layers restores paper. Switching styles and changing groove controls preserve sampled paths and drawing progress. Older wire projects load as Ink with their paths and positions intact.
 
 The canvas uses an overhead orthographic view, with draggable pen handles. Only the selected mechanism is shown. Cogs use translucent blue and amber plastic with bevelled edges, a visible fixed-track rim, a moulded hub, and pen rims. Editing handles and tooth outlines share one overlay pass so translucent bodies do not obscure them.
 
-Layers occupy separate heights in stack order, so a higher wire layer passes above a lower one. Same-layer crossings intersect visually; this proof does not simulate bending, weaving, material collision, or welded mesh topology. Engraving and sand are future material renderers, not implemented effects.
+Layers occupy separate heights in stack order. Sand uses concave strip geometry with shaded valleys and raised banks, plus a deterministic world-aligned grain texture with mipmaps. This is a stylized visual material rather than a granular physics simulation; crossing grooves overlap visually. Ink and sand can be combined in one study.
 
 Under **Graphics compatibility**, choose WebGL2 explicitly when needed. `?renderer=webgl` also forces that backend for testing. Backend changes preserve paths and progress. A readable error and retry action appear if graphics initialization fails. A WebGPU device failure also attempts WebGL2 fallback.
 
-The live canvas uses the device pixel density up to 4×, with an eight-million-pixel budget to bound display buffers. Ink has a minimum screen width of 1.25 CSS pixels when zoomed out; a vertex-shader adjustment changes stroke coverage without changing sampled paths or rebuilding geometry. Ink uses unlit color with no tone mapping or cast shadows; wire retains physical shading and shadows.
+The live canvas uses the device pixel density up to 4×, with an eight-million-pixel budget to bound display buffers. Ink has a minimum screen width of 1.25 CSS pixels when zoomed out; a vertex-shader adjustment changes stroke coverage without changing sampled paths or rebuilding geometry. Ink and sand use unlit color with no tone mapping or cast shadows; groove shading is part of the sand material.
 
 The rendering library is loaded lazily. Lighting uses a generated room environment, with no external image assets. Export uses an isolated GPU renderer, an offscreen target, and asynchronous pixel readback, including backend-specific row orientation, then encodes a PNG. Export render passes never alter the live canvas state. It does not export a screenshot of the interface or the thumbnail canvases.
 
@@ -117,7 +117,8 @@ Project files store deterministic mechanism settings and traced distances instea
 - `src/CogMechanism.ts`: tinted plastic cog bodies, fixed-track rims, moulded details, and consistently ordered editing handles.
 - `src/CogMechanism.test.ts`: plastic properties, ring openings, handle ordering, and mirrored rolling-contact alignment.
 - `src/StudioRenderer.ts`: dual-backend GPU scene, lighting, material paths, gear overlays, camera projection, picking, and PNG readback.
-- `src/appearance.ts`: default ink materials and physical stacking heights.
+- `src/appearance.ts`: ink and sand style settings and stacking heights.
+- `src/SandMaterial.ts`, `src/SandStream.ts`, and `src/SandStream.test.ts`: procedural sand grain, concave raked channels, bounded incremental geometry, and continuity checks.
 - `src/InkMaterial.ts`, `src/renderQuality.ts`, and `src/renderQuality.test.ts`: native-density display rendering, bounded buffers, and readable ink without resampling artwork.
 - `src/placement.ts` and `src/placement.test.ts`: snapping, placement, world bounds, fit, grid density, zoom, and blank-layer regression checks.
 - `src/LayerPosition.tsx`: exact ring coordinates and placement in the current view.
@@ -128,9 +129,9 @@ Project files store deterministic mechanism settings and traced distances instea
 
 ## Sampling limits
 
-Paths are sampled independently of rendering frames, with a base pitch-travel step of 1.25 units. Very long unique cycles use a coarser step to bound each pen to approximately 100,000 samples. Exact duplicate consecutive points are omitted. The renderer appends tube rings in fixed-size buffer chunks instead of rebuilding the full wire each frame.
+Paths are sampled independently of rendering frames, with a base pitch-travel step of 1.25 units. Very long unique cycles use a coarser step to bound each pen to approximately 100,000 samples. Exact duplicate consecutive points are omitted. The renderer appends tube rings in fixed-size buffer chunks instead of rebuilding the full path each frame.
 
-Identical complete cycles reuse the existing path geometry. Repeated laps continue moving the mechanism but do not deposit extra wire on an identical trajectory. Finish can skip these redundant repetitions once the unique cycle is rendered. This also bounds storage for 10,000-lap drawings.
+Identical complete cycles reuse the existing path geometry. Repeated laps continue moving the mechanism but do not redraw an identical trajectory. Finish can skip these redundant repetitions once the unique cycle is rendered. This also bounds storage for 10,000-lap drawings.
 
 ## GitHub Pages
 
