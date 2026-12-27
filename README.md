@@ -26,11 +26,11 @@ The proof includes a WebGPU canvas with automatic WebGL2 fallback, live ink and 
 
 The studio uses Three.js WebGPURenderer, which prefers WebGPU and automatically falls back to WebGL2. Both backends use the same scene, materials, lighting, gear overlays, layer stack, and PNG export. See the [renderer documentation](https://threejs.org/docs/pages/WebGPURenderer.html).
 
-**Ink is the default** on first load and for new layers. Choose **Zen Garden** or **Ink** independently for each layer. Zen Garden rakes shaded channels with raised sand banks into a textured surface. Groove width and depth are adjustable per layer; Sand color applies to the whole garden. The garden surface appears while any sand layer is visible; hiding all sand layers restores paper. Switching styles and changing groove controls preserve sampled paths and drawing progress. Older wire projects load as Ink with their paths and positions intact.
+**Ink is the default** on first load and for new layers. Choose **Zen Garden** or **Ink** independently for each layer. Zen Garden rakes shaded channels with raised sand banks into a textured surface. Rake width and groove depth are adjustable per layer; Sand color applies to the whole garden. The garden surface appears while any sand layer is visible; hiding all sand layers restores paper. Each rake stroke has five parallel furrows. Switching styles and changing rake controls preserve sampled paths and drawing progress. Older single-groove gardens migrate to the wider rake automatically. Older wire projects load as Ink with their paths and positions intact.
 
 The canvas uses an overhead orthographic view, with draggable pen handles. Only the selected mechanism is shown. Cogs use translucent blue and amber plastic with bevelled edges, a visible fixed-track rim, a moulded hub, and pen rims. Editing handles and tooth outlines share one overlay pass so translucent bodies do not obscure them.
 
-Layers occupy separate heights in stack order. Sand uses concave strip geometry with shaded valleys and raised banks, plus a deterministic world-aligned grain texture with mipmaps. This is a stylized visual material rather than a granular physics simulation; crossing grooves overlap visually. Ink and sand can be combined in one study.
+Zen Garden adapts the five-tine height profile from `clockwork/src/finishes.ts`. Flat, slightly overlapping rake marks use directional relief shading and cavity shadows; newer marks level older furrows at crossings. Fine grain and soft mottling stay aligned to the surface and use mipmaps. Ink and sand share explicit painter ordering, so layer order and opacity work consistently. This is a visual relief effect rather than a granular physics simulation.
 
 Under **Graphics compatibility**, choose WebGL2 explicitly when needed. `?renderer=webgl` also forces that backend for testing. Backend changes preserve paths and progress. A readable error and retry action appear if graphics initialization fails. A WebGPU device failure also attempts WebGL2 fallback.
 
@@ -118,7 +118,8 @@ Project files store deterministic mechanism settings and traced distances instea
 - `src/CogMechanism.test.ts`: plastic properties, ring openings, handle ordering, and mirrored rolling-contact alignment.
 - `src/StudioRenderer.ts`: dual-backend GPU scene, lighting, material paths, gear overlays, camera projection, picking, and PNG readback.
 - `src/appearance.ts`: ink and sand style settings and stacking heights.
-- `src/SandMaterial.ts`, `src/SandStream.ts`, and `src/SandStream.test.ts`: procedural sand grain, concave raked channels, bounded incremental geometry, and continuity checks.
+- `src/sandProfile.ts`: Clockwork-derived five-tine height profile and reference shading checks.
+- `src/SandMaterial.ts`, `src/SandStream.ts`, and `src/SandStream.test.ts`: five-tine relief shading, overlapping rake marks, bounded incremental geometry, and continuity checks.
 - `src/InkMaterial.ts`, `src/renderQuality.ts`, and `src/renderQuality.test.ts`: native-density display rendering, bounded buffers, and readable ink without resampling artwork.
 - `src/placement.ts` and `src/placement.test.ts`: snapping, placement, world bounds, fit, grid density, zoom, and blank-layer regression checks.
 - `src/LayerPosition.tsx`: exact ring coordinates and placement in the current view.
