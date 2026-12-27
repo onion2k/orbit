@@ -146,3 +146,7 @@ Autosave is local to each browser and origin. Use Save project and Open project 
 Phone controls start closed to maximize drawing space. Use the bottom toolbar to open Layers (including positions, grid, and mechanism visibility), Pattern (materials and mechanism), Pens (pens, paper, and graphics options), or Project (save/open/recovery). Settings panels scroll independently; the expand button reveals more controls, and the close button returns to drawing. Portrait, landscape, browser viewport changes, and device safe areas are supported.
 
 One finger follows the selected Pan canvas / Move ring tool or edits a pen handle. Two fingers always pan and pinch zoom the view without moving a layer. Lifting one finger waits until the gesture ends, so it cannot accidentally drag a ring or pen. Tapping a pen selects it without restarting; dragging it restarts only its layer.
+
+## Interface
+
+The UI uses the platform system font, white and grey surfaces, and blue selections and actions. Header actions, playback, navigation, and layer tools use a shared SVG icon set. Settings are grouped into cards with consistent labels, numeric fields, color controls, and spacing. Mobile panels remain compact and expandable; the desktop uses the same controls in a scrolling sidebar.
