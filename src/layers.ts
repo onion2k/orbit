@@ -1,6 +1,7 @@
 import type {Point,Settings} from './geometry';
+import {defaultAppearance,type Appearance} from './appearance';
 export type Pen=Point&{color:string};
-export type Layer={id:string;name:string;settings:Settings;pens:Pen[];visible:boolean;opacity:number};
+export type Layer={id:string;name:string;settings:Settings;pens:Pen[];visible:boolean;opacity:number;appearance?:Appearance;position?:Point;started?:boolean};
 export const initialSettings:Settings={shape:'Circle',gear:'Circle',size:54,aspect:.65,outside:false,turns:9,detail:5,rounding:.22,toothPitch:18};
 export const presets=[
  {name:'Classic rosette',label:'A little rotational harmony',shape:'Circle',size:54,gear:'Circle',turns:9},
@@ -16,10 +17,13 @@ export function uniqueName(name:string,layers:Layer[]){
 }
 export function createLayer(index=0,layers:Layer[]=[]):Layer{
  const preset=presets[index],colors=palettes[layers.length%palettes.length];
- return {id:crypto.randomUUID(),name:uniqueName(preset.name,layers),settings:{...initialSettings,...preset},pens:[{x:.72,y:0,color:colors[0]},{x:.45,y:.3,color:colors[1]}],visible:true,opacity:1};
+ return {id:crypto.randomUUID(),name:uniqueName(preset.name,layers),settings:{...initialSettings,...preset},pens:[{x:.72,y:0,color:colors[0]},{x:.45,y:.3,color:colors[1]}],visible:true,opacity:1,appearance:{...defaultAppearance},position:{x:0,y:0},started:true};
+}
+export function createBlankLayer(layers:Layer[]=[]):Layer{
+ const layer=createLayer(0,layers);return {...layer,name:uniqueName('Blank layer',layers),started:false};
 }
 export function duplicateLayer(source:Layer,layers:Layer[]):Layer{
- return {...source,id:crypto.randomUUID(),name:uniqueName(`${source.name} copy`,layers),settings:{...source.settings},pens:source.pens.map(pen=>({...pen}))};
+ return {...source,id:crypto.randomUUID(),name:uniqueName(`${source.name} copy`,layers),settings:{...source.settings},position:source.position?{...source.position}:undefined,pens:source.pens.map(pen=>({...pen})),appearance:source.appearance?{...source.appearance}:undefined};
 }
 export function editLayer(layers:Layer[],id:string,edit:(layer:Layer)=>Layer){
  return layers.map(layer=>layer.id===id?edit(layer):layer);

@@ -1,6 +1,6 @@
-# Orbit — motion proof
+# Orbit — GPU material studio
 
-An interactive browser prototype for exploring rolling-contact pattern generation.
+An interactive browser prototype for rolling-contact patterns rendered as ink or illuminated metal wire.
 
 ## Run
 
@@ -18,13 +18,27 @@ npm test
 
 ## Try it
 
-Choose a preset, then change the fixed path, moving gear, inside/outside contact, and tooth spacing. The mechanism is visible by default. Pause to inspect it; drag a colored pen point to change its position. Mechanism and pen changes restart the drawing. Increasing revolutions continues the existing trace; shortening below the current progress restarts it. Finish renders quickly in cancellable chunks while showing progress. Save PNG downloads the current artwork at 2048 × 2048 without the mechanism overlay.
+Choose a preset, then change the fixed path, moving gear, inside/outside contact, and tooth spacing. The mechanism is visible by default. Pause to inspect it; drag a colored pen point to change its position. Mechanism and pen changes restart the drawing. Increasing revolutions continues the existing trace; shortening below the current progress restarts it. Finish renders quickly in cancellable chunks while showing progress. Save PNG renders the current material scene at 2048 × 2048, including lighting and shadows, without the mechanism overlay.
 
-The proof includes visible meshing tooth outlines, all eight path families, circle and oval moving gears, up to six colored pens, background colors, speed adjustment, and finite drawing durations. It has a desktop panel and a collapsible mobile control panel.
+The proof includes a WebGPU canvas with automatic WebGL2 fallback, live metal wire, visible meshing tooth outlines, all eight path families, circle and oval moving gears, up to six colored pens, background colors, speed adjustment, and finite drawing durations. It has a desktop panel and a collapsible mobile control panel.
+
+## GPU rendering and materials
+
+The studio uses Three.js WebGPURenderer, which prefers WebGPU and automatically falls back to WebGL2. Both backends use the same scene, materials, lighting, gear overlays, layer stack, and PNG export. See the [renderer documentation](https://threejs.org/docs/pages/WebGPURenderer.html).
+
+**Ink is the default** on first load and for new layers. Choose **Metal wire** or **Ink** independently for each layer. Metal wire has adjustable diameter, surface roughness, and pen-color, copper, silver, or gold finishes. Changing a material preserves the generated path and drawing progress. The paper color controls a lit surface, so its rendered appearance is affected by lighting.
+
+The default view is overhead and orthographic. **Tilted view** reveals thickness and layer height. Pen handles remain draggable in both views. Only the selected mechanism is shown. Cogs use translucent blue and amber plastic with bevelled edges, a visible fixed-track rim, a moulded hub, and pen rims. Editing handles and tooth outlines share one overlay pass so translucent bodies do not obscure them.
+
+Layers occupy separate heights in stack order, so a higher wire layer passes above a lower one. Same-layer crossings intersect visually; this proof does not simulate bending, weaving, material collision, or welded mesh topology. Engraving and sand are future material renderers, not implemented effects.
+
+Under **Graphics compatibility**, choose WebGL2 explicitly when needed. `?renderer=webgl` also forces that backend for testing. Backend changes preserve paths and progress. A readable error and retry action appear if graphics initialization fails. A WebGPU device failure also attempts WebGL2 fallback.
+
+The rendering library is loaded lazily. Lighting uses a generated room environment, with no external image assets. Export uses an isolated GPU renderer, an offscreen target, and asynchronous pixel readback, including backend-specific row orientation, then encodes a PNG. Export render passes never alter the live canvas state. It does not export a screenshot of the interface or the thumbnail canvases.
 
 ## Layers
 
-Use **Add layer** to choose a preset for a fresh layer. Existing artwork stays in place. Select a row to edit that layer’s mechanism and pens; only its gear overlay and pen handles are shown.
+Use **Add layer** to choose a preset or a **Blank layer**. New layers are placed at the current view center, with snapping applied when enabled. A blank layer shows its mechanism but stays empty until **Draw layer** is pressed, even while other layers play or finish. Existing artwork stays in place. Select a row to edit that layer’s mechanism and pens; only its gear overlay and pen handles are shown.
 
 - Duplicate copies settings, pens, visibility, opacity, the existing trace, and current drawing progress. Copies are independent.
 - Rename the selected layer with its name field. Change its opacity without rebuilding the pattern.
@@ -35,7 +49,19 @@ Use **Add layer** to choose a preset for a fresh layer. Existing artwork stays i
 - Play and Finish affect unfinished visible layers. Completed layers remain still. Hidden layers are excluded from Finish.
 - Save PNG composites the visible stack, including ordering and opacity, over the project background. It excludes gear overlays and pen handles.
 
-The canvas uses one shared coordinate system and fits the visible artwork, so selecting a different layer does not change the view. Hiding or adding a larger outside mechanism can change the fit.
+## Canvas movement and placement
+
+The canvas view and each layer’s ring position are independent. A layer stores a world-space X/Y position; its sampled paths remain in local coordinates. Repositioning moves the existing artwork and mechanism together without clearing progress or restarting other layers.
+
+- Drag empty canvas in **Pan canvas** mode to move the view. Wheel zoom and the zoom buttons change magnification.
+- Drag the blue fixed ring directly to reposition the selected layer, or choose **Move ring** and drag anywhere on the canvas.
+- Dragging colored pen handles still edits the pens. Hold **Space** while dragging, or use the middle mouse button, to pan temporarily.
+- Use the selected layer’s **Ring position** X/Y fields for exact coordinates. **Center ring in view** places it at the current working view center.
+- **Show grid** displays a world-aligned guide. **Snap to grid** aligns ring placement and numeric edits at 10, 25, 50, or 100-unit intervals. Panning never moves the grid relative to artwork.
+- **Fit all** frames the visible layer mechanisms. The view no longer automatically recenters when layers change.
+- PNG export fits all visible artwork, independent of live pan and zoom. Empty blank layers, grid guides, and mechanisms are excluded from export framing and image output.
+
+Changing a blank layer’s preset or mechanism keeps it blank until Draw layer is pressed. Duplicates copy their position independently along with the artwork and progress.
 
 ## Controls and full patterns
 
@@ -53,7 +79,7 @@ Every slider has a numeric input. Press Enter or leave the field to apply the va
 
 **Use full cycle** selects the lap count needed to bring the full mechanism back to its starting pose: gear teeth divided by the greatest common divisor of the two tooth counts. This may be longer than the minimum repeat of a visually symmetric drawing. Completed drawings can be extended by increasing revolutions.
 
-Clearance runs in a background worker. It checks only distinct mechanism configurations, avoiding redundant laps on long drawings. Finish limits tracing work per frame, and can be paused or canceled. The trace backing surface accommodates the wider outside-gear range without cropping it.
+Clearance runs in a background worker. It checks only distinct mechanism configurations, avoiding redundant laps on long drawings. Finish limits tracing work per frame, and can be paused or canceled. The camera fits the visible mechanisms, including the wider outside-gear range.
 
 ## Contact model and limits
 
@@ -67,7 +93,9 @@ Polygon corners are rounded to maintain a continuous contact path. Sampled clear
 
 Mechanism teeth, pitch guides, and pen arms are excluded from PNG export. Changing tooth spacing or gear size restarts the current pattern.
 
-The project intentionally has no editable project files, autosave, or undo yet. Those follow approval of the motion model. The PNG export captures current progress, with a solid background. Preset thumbnails are decorative placeholders.
+Save project downloads a versioned `.orbit` JSON file. Open project restores every layer (including blank/hidden layers), order, positions, pens, materials, opacity, drawing progress, background, grid, and camera view. Restored projects start paused. Autosave writes locally every second and when the tab is hidden or closed; it restores on reload. Storage errors are shown with a reminder to save a portable file. Recovery retains the project from before the last successful file open. Invalid or unsupported files leave the current work untouched. Undo is not implemented yet.
+
+Project files store deterministic mechanism settings and traced distances instead of GPU buffers; paths regenerate after contact checks. Autosave belongs to this browser and origin, so use project files for transfers or durable backups. The PNG export captures current progress and the chosen camera view, with a solid background. Preset thumbnails are decorative placeholders.
 
 ## Source
 
@@ -78,10 +106,33 @@ The project intentionally has no editable project files, autosave, or undo yet. 
 - `src/playback.test.ts`: full-cycle pen closure, long-run clearance bounds, and Finish progression.
 - `src/contact.worker.ts`: background mechanism clearance checks.
 - `src/NumericSlider.tsx`: slider and exact numeric input controls.
-- `src/layers.ts`: layer definitions, presets, independent copying, editing, ordering, and removal.
+- `src/layers.ts`: layer definitions, presets, blank-layer state, placement, independent copying, editing, ordering, and removal.
 - `src/layers.test.ts`: independent edits and copies, metadata preservation, ordering, and deletion.
-- `src/LayerEngine.ts`: per-layer trace caches, contact workers, progress, and compositing.
+- `src/LayerEngine.ts`: renderer-independent sampled paths, per-layer contact workers, and drawing progress.
 - `src/LayerPanel.tsx`: layer thumbnails, selection, visibility, names, ordering, and opacity.
-- `src/drawMechanism.ts`: selected-layer gear and pen overlays.
-- `src/main.tsx`: interactive canvas, controls, animation, pen dragging, and PNG export.
+- `src/pathSampling.ts`: deterministic incremental sampling and tube ring frames.
+- `src/TubeStream.ts`: append-only tube buffers with shared boundaries between chunks.
+- `src/CogMechanism.ts`: tinted plastic cog bodies, fixed-track rims, moulded details, and consistently ordered editing handles.
+- `src/CogMechanism.test.ts`: plastic properties, ring openings, handle ordering, and mirrored rolling-contact alignment.
+- `src/StudioRenderer.ts`: dual-backend GPU scene, lighting, material paths, gear overlays, camera projection, picking, and PNG readback.
+- `src/appearance.ts`: default ink materials and physical stacking heights.
+- `src/placement.ts` and `src/placement.test.ts`: snapping, placement, world bounds, fit, grid density, zoom, and blank-layer regression checks.
+- `src/LayerPosition.tsx`: exact ring coordinates and placement in the current view.
+- `src/renderModel.test.ts`, `src/pathSampling.test.ts`, and `src/TubeStream.test.ts`: path preservation, bounded geometry, tube frames, and incremental buffer joins.
+- `src/main.tsx`: controls, playback, renderer lifecycle, pointer editing, and export actions.
+- `src/project.ts` and `src/project.test.ts`: versioned project schema, validation, autosave recovery, and trace restoration checks.
 - `src/geometry.test.ts`: perimeter, ellipse contact, no-slip velocity, finite paths, and clearance tests.
+
+## Sampling limits
+
+Paths are sampled independently of rendering frames, with a base pitch-travel step of 1.25 units. Very long unique cycles use a coarser step to bound each pen to approximately 100,000 samples. Exact duplicate consecutive points are omitted. The renderer appends tube rings in fixed-size buffer chunks instead of rebuilding the full wire each frame.
+
+Identical complete cycles reuse the existing path geometry. Repeated laps continue moving the mechanism but do not deposit extra wire on an identical trajectory. Finish can skip these redundant repetitions once the unique cycle is rendered. This also bounds storage for 10,000-lap drawings.
+
+## GitHub Pages
+
+Live app: https://onion2k.github.io/orbit/
+
+Pushes to `main` run tests, build, and deploy through `.github/workflows/deploy.yml`. The production Vite base is `/orbit/`; the development server remains at `/`. To preview the production build locally, run `npm run build` followed by `npx vite preview` and open `http://localhost:4173/orbit/`.
+
+Autosave is local to each browser and origin. Use Save project and Open project to move a study from localhost to the hosted app or between desktop and mobile.
