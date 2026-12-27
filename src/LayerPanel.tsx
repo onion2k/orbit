@@ -1,5 +1,6 @@
 import {useEffect,useRef,useState} from 'react';
 import {NumericSlider} from './NumericSlider';
+import {drawLayerThumbnail} from './layerThumbnail';
 import type {LayerEngine,LayerSnapshot} from './LayerEngine';
 import {presets,type Layer} from './layers';
 type Props={layers:Layer[];selectedId:string;snapshots:Record<string,LayerSnapshot>;engine:LayerEngine;select:(id:string)=>void;add:(preset:number|null)=>void;duplicate:()=>void;remove:()=>void;move:(id:string,index:number)=>void;edit:(id:string,patch:Partial<Layer>)=>void};
@@ -7,8 +8,7 @@ function Thumbnail({layer,engine,progress}:{layer:Layer;engine:LayerEngine;progr
  const ref=useRef<HTMLCanvasElement>(null),pathCount=engine.runtimes.get(layer.id)?.paths[0]?.length??0;
  useEffect(()=>{
   const c=ref.current?.getContext('2d'),r=engine.runtimes.get(layer.id);if(!c||!r)return;
-  c.clearRect(0,0,96,96);c.save();c.translate(48,48);
-  const extent=310+(layer.settings.outside?r.mesh.gear.a*2:0);c.scale(48/extent,48/extent);c.lineWidth=2;for(let i=0;i<r.paths.length;i++){c.strokeStyle=layer.pens[i].color;c.beginPath();r.paths[i].forEach((p,j)=>j?c.lineTo(p.x,p.y):c.moveTo(p.x,p.y));c.stroke();}c.restore();
+  drawLayerThumbnail(c,r);
  },[engine,layer,progress,pathCount]);
  return <canvas ref={ref} width={96} height={96} className="layer-thumbnail" aria-hidden="true" data-layer-thumbnail={layer.id}/>;
 }
