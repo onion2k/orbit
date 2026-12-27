@@ -1,8 +1,8 @@
-import {layerEditKind,type Layer} from './layers';
+import {layerEditKind,type Layer,type Palette} from './layers';
 import type {LayerEngine} from './LayerEngine';
 
 export type Artwork={
- layers:Layer[];
+ layers:Layer[];palettes?:Palette[];
  selectedId:string;
  activePen:number;
  background:string;

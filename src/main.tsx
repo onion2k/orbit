@@ -13,6 +13,8 @@ import {positionOf,snapPoint,cleanPoint,fitViewport,zoomViewport,pinchViewport,i
 import {appearanceOf,DEFAULT_SAND_COLOR,type Appearance} from './appearance';
 import type {StudioRenderer} from './StudioRenderer';
 import {AUTOSAVE_KEY,readAutosave,parseProject,serializeProject,type Project} from './project';
+import {InkControls} from './InkControls';
+import type {Palette} from './layers';
 import {EditHistory} from './history';
 import './style.css';
 const shapes:Shape[]=['Circle','Oval','Square','Rectangle','Triangle','Rounded polygon','Star','Flower'];
@@ -39,9 +41,10 @@ function App(){
  const projectInput=useRef<HTMLInputElement>(null),lastSaved=useRef(''),autosaveBlocked=useRef(Boolean(recovery.error));
  const[projectMessage,setProjectMessage]=useState(recovery.project?'Autosave restored · paused':recovery.error||'Autosave ready');
  const[projectError,setProjectError]=useState(recovery.error),[opening,setOpening]=useState(false);
+ const [palettes,setPalettes]=useState<Palette[]>(recovery.project?.palettes??[]);
  const history=useRef(new EditHistory());
  const inputGroup=useRef<object|undefined>(undefined);
- function artwork(){return {layers,selectedId,activePen,background,sandColor};}
+ function artwork(){return {layers,palettes,selectedId,activePen,background,sandColor};}
  function record(restart?:string){
   history.current.record(artwork(),engine,drag.current??inputGroup.current,restart);
  }
@@ -57,7 +60,7 @@ function App(){
   if(!next)return;
   inputGroup.current=undefined;
   applyLayers(next.layers);setSelectedId(next.selectedId);setActivePen(next.activePen);
-  setBackground(next.background);setSandColor(next.sandColor);
+  setPalettes(next.palettes??[]);setBackground(next.background);setSandColor(next.sandColor);
   setFinishing(false);setRunning(false);setSnapshots(engine.snapshots());
  }
  useEffect(()=>{
@@ -72,10 +75,10 @@ function App(){
   }
   window.addEventListener('keydown',shortcut);
   return()=>window.removeEventListener('keydown',shortcut);
- },[layers,selectedId,activePen,background,sandColor,opening]);
+ },[layers,selectedId,activePen,background,sandColor,opening,palettes]);
  function captureProject():Project{
   const distances:Record<string,number>=Object.create(null);for(const layer of layers){const r=engine.runtimes.get(layer.id);distances[layer.id]=r?.restoreDistance??r?.distance??0;}
-  return{format:'orbit-project',version:1,savedAt:new Date().toISOString(),layers,distances,selectedId,background,sandColor,show,speed,viewAngle:'overhead',viewport:viewportRef.current,grid};
+  return{format:'orbit-project',version:1,savedAt:new Date().toISOString(),layers,palettes,distances,selectedId,background,sandColor,show,speed,viewAngle:'overhead',viewport:viewportRef.current,grid};
  }
  const captureRef=useRef(captureProject);captureRef.current=captureProject;
  useEffect(()=>{
@@ -100,7 +103,7 @@ function App(){
    // Keep the current project recoverable before replacing it.
    try{localStorage.setItem('orbit.project.before-open.v1',serializeProject(captureRef.current()));}catch{}
    drag.current=null;pinch.current=null;touches.current.clear();engine.draggingLayer=null;engine.restore(project.layers,project.distances);
-   history.current=new EditHistory();applyLayers(project.layers);setSelectedId(project.selectedId);setActivePen(0);setBackground(project.background);setSandColor(project.sandColor);setShow(project.show);setSpeed(project.speed);setView(project.viewport);setGrid(project.grid);setRunning(false);setFinishing(false);setSnapshots(engine.snapshots());autosaveBlocked.current=false;lastSaved.current='';setProjectError('');setProjectMessage('Project opened · paused');
+   history.current=new EditHistory();applyLayers(project.layers);setPalettes(project.palettes??[]);setSelectedId(project.selectedId);setActivePen(0);setBackground(project.background);setSandColor(project.sandColor);setShow(project.show);setSpeed(project.speed);setView(project.viewport);setGrid(project.grid);setRunning(false);setFinishing(false);setSnapshots(engine.snapshots());autosaveBlocked.current=false;lastSaved.current='';setProjectError('');setProjectMessage('Project opened · paused');
   }catch(error){setProjectError(`Couldn’t open project. ${error instanceof Error?error.message:'Please try another file.'}`);}
   finally{setOpening(false);if(projectInput.current)projectInput.current.value='';}
  }
@@ -270,7 +273,10 @@ function App(){
     {clearance?.state==='error'&&<div className="warning" role="status">Couldn’t check contact. Change a mechanism setting to retry.</div>}{clearance?.state==='ready'&&!clearance.fits&&<div className="warning" role="status">{clearance.pitchFits?'The teeth have insufficient clearance. Try finer tooth spacing, a rounder gear, or a smaller radius.':'This gear intersects the path. Reduce its radius, increase corner rounding, or try outside contact.'} This layer is paused.</div>}
    </section>
    </div><div className="panel-pens">
-   <section className="control-section"><div className="section-title">Pens</div><div className="pen-list">{pens.map((pen,i)=><div className={'pen-row '+(activePen===i?'active':'')} key={i}><button onClick={()=>setActivePen(i)}>Pen {i+1}</button><input aria-label={'Pen '+(i+1)+' color'} type="color" value={pen.color} onChange={e=>updatePens(old=>old.map((p,j)=>i===j?{...p,color:e.target.value}:p))}/><button aria-label={'Remove pen '+(i+1)} disabled={pens.length===1} onClick={()=>{updatePens(old=>old.filter((_,j)=>j!==i));setActivePen(0);}}><Icon name="trash" size={18}/></button></div>)}</div><button className="add-pen" disabled={pens.length>=6} onClick={()=>{updatePens(old=>[...old,{x:.3,y:-.5,color:['#9c7baf','#c89d4a','#5d8971','#457caa'][Math.max(0,old.length-2)%4]}]);setActivePen(pens.length);}}><Icon name="plus" size={18}/>Add a pen</button><label className="background">Paper color<input aria-label="Paper color" type="color" value={background} onChange={e=>{record();setBackground(e.target.value);}}/></label><div className="desktop-info">{studioInfo}</div></section>
+   <section className="control-section" data-group="Pens"><div className="section-title">Pens</div><div className="pen-list">{pens.map((pen,i)=><div className={'pen-row '+(activePen===i?'active':'')} key={i}><button onClick={()=>setActivePen(i)}>Pen {i+1}{pen.stops&&<span className="pen-ramp" style={{background:"linear-gradient(to right in srgb-linear,"+[pen.color,...pen.stops].join(",")+")"}}/>}</button><input aria-label={'Pen '+(i+1)+' color'} type="color" value={pen.color} onChange={e=>change(selectedId,{pens:pens.map((p,j)=>i===j?{...p,color:e.target.value}:p)})}/><button aria-label={'Remove pen '+(i+1)} disabled={pens.length===1} onClick={()=>{updatePens(old=>old.filter((_,j)=>j!==i));setActivePen(0);}}><Icon name="trash" size={18}/></button></div>)}</div><button className="add-pen" disabled={pens.length>=6} onClick={()=>{updatePens(old=>[...old,{x:.3,y:-.5,color:['#9c7baf','#c89d4a','#5d8971','#457caa'][Math.max(0,old.length-2)%4]}]);setActivePen(pens.length);}}><Icon name="plus" size={18}/>Add a pen</button><label className="background">Paper color<input aria-label="Paper color" type="color" value={background} onChange={e=>{record();setBackground(e.target.value);}}/></label></section>
+   <InkControls pens={pens} active={activePen} select={setActivePen} change={pens=>change(selectedId,{pens})}
+    palettes={palettes} save={next=>{record();setPalettes(next);}} sand={appearance.kind==='sand'}/>
+   <div className="desktop-info">{studioInfo}</div>
    </div>
   </MobileSettingsSheet></main>
   <nav ref={dock} className="mobile-dock" aria-label="Studio tools">{(['layers','pattern','pens','project'] as const).map((panel,i)=><button key={panel} data-panel={panel} aria-expanded={mobilePanel===panel} aria-controls={panel==='project'?'project-panel':'settings-panel'} className={mobilePanel===panel?'selected':''} onClick={()=>mobilePanel===panel?closeMobilePanel():setMobilePanel(panel)}><Icon name={panel} size={23}/>{['Layers','Pattern','Pens','Project'][i]}</button>)}</nav>

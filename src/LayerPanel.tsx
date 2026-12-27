@@ -6,11 +6,11 @@ import type {LayerEngine,LayerSnapshot} from './LayerEngine';
 import {presets,type Layer} from './layers';
 type Props={layers:Layer[];selectedId:string;snapshots:Record<string,LayerSnapshot>;engine:LayerEngine;select:(id:string)=>void;add:(preset:number|null)=>void;duplicate:()=>void;remove:()=>void;move:(id:string,index:number)=>void;edit:(id:string,patch:Partial<Layer>)=>void};
 function Thumbnail({layer,engine,progress}:{layer:Layer;engine:LayerEngine;progress:number}){
- const ref=useRef<HTMLCanvasElement>(null),pathCount=engine.runtimes.get(layer.id)?.paths[0]?.length??0;
+ const ref=useRef<HTMLCanvasElement>(null),runtime=engine.runtimes.get(layer.id),pathCount=runtime?.paths[0]?.length??0;
  useEffect(()=>{
   const c=ref.current?.getContext('2d'),r=engine.runtimes.get(layer.id);if(!c||!r)return;
   drawLayerThumbnail(c,r);
- },[engine,layer,progress,pathCount]);
+ },[engine,layer,progress,pathCount,runtime?.layer.pens]);
  return <canvas ref={ref} width={96} height={96} className="layer-thumbnail" aria-hidden="true" data-layer-thumbnail={layer.id}/>;
 }
 function LayerName({name,onChange}:{name:string;onChange:(name:string)=>void}){

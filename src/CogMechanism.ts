@@ -2,7 +2,7 @@ import {Group,Mesh,MeshBasicNodeMaterial,MeshPhysicalNodeMaterial,Shape,Path,Vec
 import {TubeStream} from './TubeStream';
 import {trackAt,poseAt,penAt,type Point} from './geometry';
 import type {Runtime} from './LayerEngine';
-import type {Pen} from './layers';
+import {inkAt,type Pen} from './layers';
 const DEPTH=2.2;
 function contour(points:Point[]){return points.map(p=>new Vector2(p.x,-p.y));}
 function material(color:string,opacity=1){
@@ -48,10 +48,11 @@ export class CogMechanism{
   const r=this.runtime,pose=poseAt(r.track,r.mesh.gear,distance,r.layer.settings.outside);this.gear.position.set(pose.center.x,-pose.center.y,0);this.gear.rotation.z=-pose.angle;
   this.center.position.set(pose.center.x,-pose.center.y,3);this.center.scale.setScalar(unitsPerPixel*2.5);
   pens.forEach((pen,i)=>{
+   const ink=inkAt(pen,distance/Math.min(r.total,r.cycleDistance));
    const p=penAt(pose,r.mesh.gear,pen),dx=p.x-pose.center.x,dy=-(p.y-pose.center.y),length=Math.hypot(dx,dy),arm=this.arms[i];
-   arm.position.set((pose.center.x+p.x)/2,-(pose.center.y+p.y)/2,2.8);arm.scale.set(Math.max(unitsPerPixel,length/2),unitsPerPixel*.8,.12);arm.rotation.z=Math.atan2(dy,dx);(arm.material as MeshBasicNodeMaterial).color.set(pen.color);
+   arm.position.set((pose.center.x+p.x)/2,-(pose.center.y+p.y)/2,2.8);arm.scale.set(Math.max(unitsPerPixel,length/2),unitsPerPixel*.8,.12);arm.rotation.z=Math.atan2(dy,dx);(arm.material as MeshBasicNodeMaterial).color.set(ink);
    const rim=this.penRims[i];rim.position.set(p.x,-p.y,DEPTH+.4);rim.scale.setScalar(Math.min(r.mesh.gear.b*.3,unitsPerPixel*7));
-   const handle=this.handles[i];handle.position.set(p.x,-p.y,3);handle.scale.setScalar(unitsPerPixel*(i===activePen?5.5:4.5));(handle.material as MeshBasicNodeMaterial).color.set(pen.color);
+   const handle=this.handles[i];handle.position.set(p.x,-p.y,3);handle.scale.setScalar(unitsPerPixel*(i===activePen?5.5:4.5));(handle.material as MeshBasicNodeMaterial).color.set(ink);
   });
  }
  dispose(){

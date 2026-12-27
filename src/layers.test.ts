@@ -35,3 +35,13 @@ test('deletion selects an adjacent layer and retains at least one layer',()=>{
  assert.deepEqual(removeLayer([a],a.id,a.id),{layers:[a],selectedId:a.id});
  assert.deepEqual(removeLayer([a,b],'missing',a.id),{layers:[a,b],selectedId:a.id});
 });
+
+test('recolouring keeps the trace and duplicates own their gradient stops',()=>{
+ const layer=createLayer(),copy=duplicateLayer(layer,[layer]);
+ copy.pens[0].color='#000000';
+ copy.pens[0].stops=['#ffffff','#ff0000'];
+ assert.equal(layerEditKind(layer,copy),'none');
+ const next=duplicateLayer(copy,[layer,copy]);
+ next.pens[0].stops![0]='#123456';
+ assert.equal(copy.pens[0].stops[0],'#ffffff');
+});

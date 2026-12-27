@@ -130,3 +130,31 @@ details{margin-top:16px;border-top:1px solid var(--line);padding-top:8px;color:v
  header{gap:5px;padding:0 8px}
  .history-actions button{width:36px}
 }
+
+.pen-ramp{width:52px;height:10px;border-radius:5px}
+.ink-editor{display:flex;flex-direction:column;gap:10px}
+.ink-head,.ink-target,.ink-actions,.ink-stops,.palette-strip{display:flex;align-items:center;gap:8px;min-width:0}
+.ink-head{justify-content:space-between}
+.ink-target{font-size:12px;color:var(--secondary);white-space:nowrap;flex:none}
+.ink-editor select,.ink-editor input,.ink-editor button{height:36px;min-height:36px;padding:4px 7px;font-size:13px}
+.ink-head>select,.ink-head>input,.ink-actions button{flex:1;min-width:0}
+.ink-editor .segmented{flex:1}
+.ink-editor .segmented button{padding:4px;font-size:12px}
+.ink-editor button:not(.segmented button){color:var(--blue-strong)}
+.ink-editor .ink-head button.delete-palette{color:var(--danger);border:0}
+.ink-preview{height:20px;border-radius:6px;box-shadow:inset 0 0 0 1px #0001}
+.ink-stops{justify-content:space-between;gap:4px}
+.ink-stops>div{display:grid;justify-items:center;gap:2px}
+.ink-stops input[type=color]{width:38px;height:38px;padding:3px}
+.ink-stops button{width:36px;height:30px;min-height:30px;border:0;background:var(--control)}
+.ink-editor .control-hint{margin:0}
+.palette-strip{gap:0;border-radius:8px;overflow:hidden}
+.palette-strip button{flex:1;border:none;border-radius:0}
+.ink-editor form{border-top:1px solid var(--line);padding-top:10px;display:grid;gap:6px;font-size:12px;color:var(--secondary)}
+.ink-editor form button{padding-inline:14px}
+@media(max-width:760px),(max-height:500px) and (max-width:1000px){
+ .settings-panel[data-page=Pens] [data-group=Pens]{display:block}
+ .settings-panel[data-page=Colour] [data-group=Colour],.settings-panel[data-page=Palettes] [data-group=Palettes]{display:flex}
+ .ink-editor .ink-stops input{width:36px}
+}
+@media(max-width:360px){.ink-head,.ink-target{gap:4px}.ink-editor select{padding:3px}}

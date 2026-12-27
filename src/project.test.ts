@@ -17,3 +17,19 @@ test('retired wire projects load as ink while preserving paths and positions',()
 });
 
 test('older single-groove gardens migrate to wider five-tine rakes',()=>{const old=JSON.parse(JSON.stringify(fixture()));old.layers[0].appearance={kind:'sand',grooveWidth:6.4,grooveDepth:1.1};const project=parseProject(JSON.stringify(old));assert.equal(project.layers[0].appearance?.rakeWidth,24);assert.equal(project.layers[0].appearance?.grooveDepth,1.1);assert.deepEqual(project.layers[0].position,old.layers[0].position);});
+
+test('gradient stops and project palettes round-trip and reject malformed colours and sizes',()=>{
+ const p=fixture(),pen=p.layers[1].pens[0];
+ pen.stops=['#00ccaa','#ffccaa'];
+ p.palettes=[{name:'Tide',colors:[pen.color,...pen.stops]}];
+ const parsed=parseProject(serializeProject(p));
+ assert.deepEqual(parsed.palettes,p.palettes);
+ assert.deepEqual(parsed.layers[1].pens[0],pen);
+ for(const stops of [[],['pink'],Array(6).fill('#000000')]){
+  pen.stops=stops;
+  assert.throws(()=>parseProject(serializeProject(p)));
+ }
+ delete pen.stops;
+ p.palettes[0].colors=['#000000','not a colour'];
+ assert.throws(()=>parseProject(serializeProject(p)));
+});

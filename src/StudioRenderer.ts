@@ -65,8 +65,8 @@ export class StudioRenderer{
  }
  private removeDrawing(id:string){const d=this.drawings.get(id);if(!d)return;for(const stream of d.streams)stream.dispose();d.materials.forEach(material=>material.dispose());this.scene.remove(d.group);this.drawings.delete(id);}
  private makeDrawing(runtime:Runtime,key:string){
-  const a=appearanceOf(runtime.layer),materials=runtime.layer.pens.map(pen=>a.kind==='sand'?new SandMaterial(this.last?.sandColor??DEFAULT_SAND_COLOR,true):new InkMaterial(pen.color));
-  const group=new Group(),streams=runtime.paths.map((path,i)=>a.kind==='sand'?new SandStream(path,materials[i],a.rakeWidth):new TubeStream(path,materials[i],INK_RADIUS,.025,false));streams.forEach(stream=>group.add(stream.group));
+  const a=appearanceOf(runtime.layer),materials=runtime.layer.pens.map(pen=>a.kind==='sand'?new SandMaterial(this.last?.sandColor??DEFAULT_SAND_COLOR,true):new InkMaterial(pen.color,!!pen.stops));
+  const group=new Group(),streams=runtime.paths.map((path,i)=>a.kind==='sand'?new SandStream(path,materials[i],a.rakeWidth):new TubeStream(path,materials[i],INK_RADIUS,.025,false,!!runtime.layer.pens[i].stops));streams.forEach(stream=>group.add(stream.group));
   const drawing={runtime,group,streams,materials,geometryKey:key,paths:runtime.paths};this.drawings.set(runtime.layer.id,drawing);this.scene.add(group);return drawing;
  }
  private sync(frame:Frame,unlimited=false){
@@ -74,13 +74,13 @@ export class StudioRenderer{
   this.heights=layerHeights(frame.layers);let budget=unlimited?Infinity:6500,pending=0;
   for(const layer of frame.layers){
    const runtime=frame.engine.runtimes.get(layer.id);if(!runtime)continue;
-   const a=appearanceOf(layer),key=`${a.kind}|${a.rakeWidth}`;let drawing=this.drawings.get(layer.id);
+   const a=appearanceOf(layer),key=`${a.kind}|${a.rakeWidth}|${layer.pens.map(p=>p.stops?1:0).join("")}`;let drawing=this.drawings.get(layer.id);
    if(drawing&&(drawing.runtime!==runtime||drawing.geometryKey!==key||drawing.paths!==runtime.paths)){this.removeDrawing(layer.id);drawing=undefined;}
    if(!drawing)drawing=this.makeDrawing(runtime,key);
    const position=positionOf(layer);drawing.group.visible=layer.visible&&layer.opacity>0;drawing.group.position.set(position.x,-position.y,this.heights.get(layer.id)??0);
    drawing.materials.forEach((material,i)=>{
     const m=material as InkMaterial|SandMaterial;
-    if(m instanceof SandMaterial){m.setColor(frame.sandColor??DEFAULT_SAND_COLOR);m.setRelief(a.rakeWidth,a.grooveDepth);}else m.color.set(layer.pens[i].color);
+    if(m instanceof SandMaterial){m.setColor(frame.sandColor??DEFAULT_SAND_COLOR);m.setRelief(a.rakeWidth,a.grooveDepth);}else m.setInk(layer.pens[i].color,layer.pens[i].stops,Math.ceil(Math.min(runtime.total,runtime.cycleDistance)/runtime.sampleStep));
     // In overhead view, ordered alpha compositing preserves the layer stack
     // and lets later rake marks level the older furrows at crossings.
     m.opacity=layer.opacity;m.transparent=true;m.depthWrite=false;m.depthTest=false;

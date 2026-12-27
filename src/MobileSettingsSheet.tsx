@@ -5,13 +5,13 @@ const mobileQuery='(max-width:760px), (max-height:500px) and (max-width:1000px)'
 const groups = {
  Layers: ['Stack','Edit','Position','Grid'],
  Pattern: ['Path','Gear','Laps','Style'],
- Pens: [],
+ Pens: ['Pens','Colour','Palettes'],
 } as const;
 
 type Props={panelRef:RefObject<HTMLElement|null>;title:keyof typeof groups;subtitle:string;onClose:()=>void;disabled:boolean;children:ReactNode};
 
 export function MobileSettingsSheet({panelRef,title,subtitle,onClose,disabled,children}:Props){
- const [pages,setPages]=useState({Layers:'Stack',Pattern:'Path',Pens:''});
+ const [pages,setPages]=useState({Layers:'Stack',Pattern:'Path',Pens:'Pens'});
  const page=pages[title];
  const body=useRef<HTMLDivElement>(null);
  const [height,setHeight]=useState<number|null>(null),[expanded,setExpanded]=useState(false);
