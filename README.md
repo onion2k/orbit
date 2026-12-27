@@ -28,7 +28,7 @@ The studio uses Three.js WebGPURenderer, which prefers WebGPU and automatically 
 
 **Ink is the default** on first load and for new layers. Choose **Metal wire** or **Ink** independently for each layer. Metal wire has adjustable diameter, surface roughness, and pen-color, copper, silver, or gold finishes. Changing a material preserves the generated path and drawing progress. The paper color controls a lit surface, so its rendered appearance is affected by lighting.
 
-The default view is overhead and orthographic. **Tilted view** reveals thickness and layer height. Pen handles remain draggable in both views. Only the selected mechanism is shown. Cogs use translucent blue and amber plastic with bevelled edges, a visible fixed-track rim, a moulded hub, and pen rims. Editing handles and tooth outlines share one overlay pass so translucent bodies do not obscure them.
+The canvas uses an overhead orthographic view, with draggable pen handles. Only the selected mechanism is shown. Cogs use translucent blue and amber plastic with bevelled edges, a visible fixed-track rim, a moulded hub, and pen rims. Editing handles and tooth outlines share one overlay pass so translucent bodies do not obscure them.
 
 Layers occupy separate heights in stack order, so a higher wire layer passes above a lower one. Same-layer crossings intersect visually; this proof does not simulate bending, weaving, material collision, or welded mesh topology. Engraving and sand are future material renderers, not implemented effects.
 
@@ -93,9 +93,9 @@ Polygon corners are rounded to maintain a continuous contact path. Sampled clear
 
 Mechanism teeth, pitch guides, and pen arms are excluded from PNG export. Changing tooth spacing or gear size restarts the current pattern.
 
-Save project downloads a versioned `.orbit` JSON file. Open project restores every layer (including blank/hidden layers), order, positions, pens, materials, opacity, drawing progress, background, grid, and camera view. Restored projects start paused. Autosave writes locally every second and when the tab is hidden or closed; it restores on reload. Storage errors are shown with a reminder to save a portable file. Recovery retains the project from before the last successful file open. Invalid or unsupported files leave the current work untouched. Undo is not implemented yet.
+Save project downloads a versioned `.orbit` JSON file. Open project restores every layer (including blank/hidden layers), order, positions, pens, materials, opacity, drawing progress, background, grid, and canvas position/zoom. Restored projects start paused. Autosave writes locally every second and when the tab is hidden or closed; it restores on reload. Storage errors are shown with a reminder to save a portable file. Recovery retains the project from before the last successful file open. Invalid or unsupported files leave the current work untouched. Undo is not implemented yet.
 
-Project files store deterministic mechanism settings and traced distances instead of GPU buffers; paths regenerate after contact checks. Autosave belongs to this browser and origin, so use project files for transfers or durable backups. The PNG export captures current progress and the chosen camera view, with a solid background. Preset thumbnails are decorative placeholders.
+Project files store deterministic mechanism settings and traced distances instead of GPU buffers; paths regenerate after contact checks. Autosave belongs to this browser and origin, so use project files for transfers or durable backups. The PNG export captures current progress and the overhead view, with a solid background. Preset thumbnails are decorative placeholders.
 
 ## Source
 

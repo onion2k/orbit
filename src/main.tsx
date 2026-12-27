@@ -9,7 +9,7 @@ import {LayerPanel} from './LayerPanel';
 import {LayerPosition} from './LayerPosition';
 import {positionOf,snapPoint,cleanPoint,fitViewport,zoomViewport,initialViewport,initialGrid,type Viewport,type GridSettings} from './placement';
 import {appearanceOf,type Appearance} from './appearance';
-import type {StudioRenderer,ViewAngle} from './StudioRenderer';
+import type {StudioRenderer} from './StudioRenderer';
 import {AUTOSAVE_KEY,readAutosave,parseProject,serializeProject,type Project} from './project';
 import './style.css';
 const shapes:Shape[]=['Circle','Oval','Square','Rectangle','Triangle','Rounded polygon','Star','Flower'];
@@ -24,7 +24,7 @@ function App(){
  const[running,setRunning]=useState(!recovery.project),[finishing,setFinishing]=useState(false),[show,setShow]=useState(recovery.project?.show??true),[speed,setSpeed]=useState(recovery.project?.speed??1),[activePen,setActivePen]=useState(0),[background,setBackground]=useState(recovery.project?.background??'#fcfaf5'),[mobileOpen,setMobileOpen]=useState(true);
  const canvas=useRef<HTMLCanvasElement>(null),lastTime=useRef(0),lastPulse=useRef(0);
  const studio=useRef<StudioRenderer|null>(null),exportingRef=useRef(false);
- const[viewAngle,setViewAngle]=useState<ViewAngle>(recovery.project?.viewAngle??'overhead'),[backendChoice,setBackendChoice]=useState<'auto'|'webgl'>(()=>new URLSearchParams(location.search).get('renderer')==='webgl'?'webgl':'auto');
+ const[backendChoice,setBackendChoice]=useState<'auto'|'webgl'>(()=>new URLSearchParams(location.search).get('renderer')==='webgl'?'webgl':'auto');
  const[graphics,setGraphics]=useState({state:'loading',backend:'',message:''}),[rendererAttempt,setRendererAttempt]=useState(0),[exporting,setExporting]=useState(false),[exportError,setExportError]=useState('');
  const drag=useRef<Gesture|null>(null),spaceHeld=useRef(false);
  const[viewport,setViewport]=useState<Viewport>(recovery.project?.viewport??initialViewport),[grid,setGrid]=useState<GridSettings>(recovery.project?.grid??initialGrid),[tool,setTool]=useState<'pan'|'ring'>('pan');
@@ -34,7 +34,7 @@ function App(){
  const[projectError,setProjectError]=useState(recovery.error),[opening,setOpening]=useState(false);
  function captureProject():Project{
   const distances:Record<string,number>=Object.create(null);for(const layer of layers){const r=engine.runtimes.get(layer.id);distances[layer.id]=r?.restoreDistance??r?.distance??0;}
-  return{format:'orbit-project',version:1,savedAt:new Date().toISOString(),layers,distances,selectedId,background,show,speed,viewAngle,viewport:viewportRef.current,grid};
+  return{format:'orbit-project',version:1,savedAt:new Date().toISOString(),layers,distances,selectedId,background,show,speed,viewAngle:'overhead',viewport:viewportRef.current,grid};
  }
  const captureRef=useRef(captureProject);captureRef.current=captureProject;
  useEffect(()=>{
@@ -59,7 +59,7 @@ function App(){
    // Keep the current project recoverable before replacing it.
    try{localStorage.setItem('orbit.project.before-open.v1',serializeProject(captureRef.current()));}catch{}
    drag.current=null;engine.draggingLayer=null;engine.restore(project.layers,project.distances);
-   setLayers(project.layers);setSelectedId(project.selectedId);setActivePen(0);setBackground(project.background);setShow(project.show);setSpeed(project.speed);setViewAngle(project.viewAngle);setView(project.viewport);setGrid(project.grid);setRunning(false);setFinishing(false);setSnapshots(engine.snapshots());autosaveBlocked.current=false;lastSaved.current='';setProjectError('');setProjectMessage('Project opened · paused');
+   setLayers(project.layers);setSelectedId(project.selectedId);setActivePen(0);setBackground(project.background);setShow(project.show);setSpeed(project.speed);setView(project.viewport);setGrid(project.grid);setRunning(false);setFinishing(false);setSnapshots(engine.snapshots());autosaveBlocked.current=false;lastSaved.current='';setProjectError('');setProjectMessage('Project opened · paused');
   }catch(error){setProjectError(`Couldn’t open project. ${error instanceof Error?error.message:'Please try another file.'}`);}
   finally{setOpening(false);if(projectInput.current)projectInput.current.value='';}
  }
@@ -89,7 +89,7 @@ function App(){
    const el=canvas.current;if(!el){frame=requestAnimationFrame(tick);return;}
    const dt=lastTime.current?Math.min((time-lastTime.current)/1000,.06):0;lastTime.current=time;
    if(!exportingRef.current)engine.advance(dt,running&&!drag.current,finishing&&!drag.current,speed);
-   try{studio.current?.render({engine,layers,selectedId,activePen,show,background,view:viewAngle,viewport,grid});}
+   try{studio.current?.render({engine,layers,selectedId,activePen,show,background,viewport,grid});}
    catch{studio.current?.dispose();studio.current=null;if(backendChoice==='auto')setBackendChoice('webgl');else setGraphics({state:'error',backend:'',message:'Graphics stopped. Retry to restore the view.'});}
    if(time-lastPulse.current>100){setSnapshots(engine.snapshots());lastPulse.current=time;}
    if(finishing&&!engine.hasWork())setFinishing(false);
@@ -97,7 +97,7 @@ function App(){
    frame=requestAnimationFrame(tick);
   }
   frame=requestAnimationFrame(tick);return()=>cancelAnimationFrame(frame);
- },[engine,layers,selectedId,running,finishing,speed,show,background,activePen,viewAngle,backendChoice,viewport,grid]);
+ },[engine,layers,selectedId,running,finishing,speed,show,background,activePen,backendChoice,viewport,grid]);
  useEffect(()=>{
   const el=canvas.current;if(!el)return;
   const wheel=(event:WheelEvent)=>{if(exportingRef.current||!studio.current)return;event.preventDefault();const current=viewportRef.current,anchor=studio.current.worldAtScreen(event.clientX,event.clientY)??current.center;setView(zoomViewport(current,Math.exp(Math.max(-300,Math.min(300,event.deltaY))*.0015),anchor));};
@@ -148,7 +148,7 @@ function App(){
  function pointerUp(e:React.PointerEvent<HTMLCanvasElement>){const current=drag.current;if(current){if(current.kind==='pen')engine.restart(current.id);engine.draggingLayer=null;drag.current=null;if(e.currentTarget.hasPointerCapture(e.pointerId))e.currentTarget.releasePointerCapture(e.pointerId);setRunning(current.running);setFinishing(current.finishing);setSnapshots(engine.snapshots());}}
  async function exportPNG(){
   if(!studio.current||exportingRef.current)return;exportingRef.current=true;setExporting(true);setExportError('');
-  try{engine.sync(layers);studio.current.render({engine,layers,selectedId,activePen,show,background,view:viewAngle,viewport,grid});const blob=await studio.current.exportPNG(),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='orbit-material-study.png';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}
+  try{engine.sync(layers);studio.current.render({engine,layers,selectedId,activePen,show,background,viewport,grid});const blob=await studio.current.exportPNG(),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='orbit-material-study.png';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}
   catch{setExportError('Couldn’t save the image. Please try again.');}
   finally{exportingRef.current=false;setExporting(false);}
  }
@@ -162,7 +162,7 @@ function App(){
   {projectError&&<p className="project-error" role="alert">{projectError}</p>}
   <main><section className="workspace">
    <div className="canvas-top"><span><i/> MOTION LAB</span><span className="selected-layer-caption">{selected.name} · {s.shape.toLowerCase()} path</span></div>
-   <div className="view-tools"><div className="segmented"><button disabled={exporting} className={viewAngle==='overhead'?'selected':''} onClick={()=>setViewAngle('overhead')}>Overhead</button><button disabled={exporting} className={viewAngle==='tilted'?'selected':''} onClick={()=>setViewAngle('tilted')}>Tilted view</button></div><span className="graphics-badge" role="status">{graphics.state==='ready'?graphics.backend:graphics.state==='loading'?'Starting studio…':'Graphics unavailable'}</span></div>
+   <div className="view-tools"><span className="graphics-badge" role="status">{graphics.state==='ready'?graphics.backend:graphics.state==='loading'?'Starting studio…':'Graphics unavailable'}</span></div>
    <div className="placement-tools"><div className="segmented"><button aria-pressed={tool==='pan'} className={tool==='pan'?'selected':''} disabled={exporting} onClick={()=>setTool('pan')}>Pan canvas</button><button aria-pressed={tool==='ring'} className={tool==='ring'?'selected':''} disabled={exporting} onClick={()=>setTool('ring')}>Move ring</button></div><div className="zoom-tools"><button aria-label="Zoom out" disabled={exporting} onClick={()=>setView(zoomViewport(viewportRef.current,1.25))}>−</button><span aria-label="Canvas zoom">{Math.round(310/viewport.extent*100)}%</span><button aria-label="Zoom in" disabled={exporting} onClick={()=>setView(zoomViewport(viewportRef.current,.8))}>＋</button><button disabled={exporting} onClick={fitAll}>Fit all</button></div></div>
    <div className="grid-tools"><label><input type="checkbox" checked={grid.visible} disabled={exporting} onChange={e=>setGrid(old=>({...old,visible:e.target.checked}))}/> Show grid</label><label><input type="checkbox" checked={grid.snap} disabled={exporting} onChange={e=>setGrid(old=>({...old,snap:e.target.checked,visible:e.target.checked?true:old.visible}))}/> Snap to grid</label><select aria-label="Grid spacing" value={grid.size} disabled={exporting} onChange={e=>setGrid(old=>({...old,size:+e.target.value}))}>{[10,25,50,100].map(n=><option key={n} value={n}>{n} units</option>)}</select></div>
    {exportError&&<p className="export-error" role="alert">{exportError}</p>}

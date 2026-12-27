@@ -13,8 +13,7 @@ import {poseAt,penAt,type Point} from './geometry';
 import type {LayerEngine,Runtime} from './LayerEngine';
 import type {Layer} from './layers';
 import {positionOf,initialViewport,fitViewport,gridSegments,type Viewport,type GridSettings} from './placement';
-export type ViewAngle='overhead'|'tilted';
-export type Frame={engine:LayerEngine;layers:Layer[];selectedId:string;activePen:number;show:boolean;background:string;view:ViewAngle;viewport?:Viewport;grid?:GridSettings};
+export type Frame={engine:LayerEngine;layers:Layer[];selectedId:string;activePen:number;show:boolean;background:string;viewport?:Viewport;grid?:GridSettings};
 type Drawing={runtime:Runtime;group:Group;streams:TubeStream[];materials:Material[];geometryKey:string;paths:Point[][]};
 const nextFrame=()=>new Promise<void>(resolve=>requestAnimationFrame(()=>resolve()));
 export class StudioRenderer{
@@ -98,7 +97,7 @@ export class StudioRenderer{
  private configureCamera(width:number,height:number,frame:Frame){
   const viewport=frame.viewport??initialViewport,{center,extent}=viewport,aspect=width/height,half=extent*Math.max(1,1/aspect),distance=Math.max(1000,extent*3);
   this.camera.left=-half*aspect;this.camera.right=half*aspect;this.camera.top=half;this.camera.bottom=-half;this.camera.far=Math.max(5000,distance*5);
-  this.camera.position.set(center.x,-center.y+(frame.view==='tilted'?-distance*.65:0),distance);this.camera.lookAt(center.x,-center.y,0);this.camera.updateProjectionMatrix();this.camera.updateMatrixWorld();
+  this.camera.position.set(center.x,-center.y,distance);this.camera.lookAt(center.x,-center.y,0);this.camera.updateProjectionMatrix();this.camera.updateMatrixWorld();
   this.surface.position.set(center.x,-center.y,-.1);this.surface.scale.setScalar(Math.max(1,extent/1000));
   const lightScale=Math.max(1,extent/310);this.light.position.set(center.x-200*lightScale,-center.y+300*lightScale,600*lightScale);this.light.target.position.set(center.x,-center.y,0);this.fill.position.set(center.x+300*lightScale,-center.y-100*lightScale,250*lightScale);
   const shadow=this.light.shadow.camera;shadow.left=shadow.bottom=-extent;shadow.right=shadow.top=extent;shadow.far=2200*lightScale;shadow.updateProjectionMatrix();
