@@ -1,12 +1,14 @@
 import {
  WebGPURenderer,Scene,Group,OrthographicCamera,Color,Vector2,Vector3,Plane,Raycaster,
- Mesh,MeshStandardNodeMaterial,MeshBasicNodeMaterial,LineSegments,LineBasicNodeMaterial,BufferGeometry,
+ Mesh,MeshStandardNodeMaterial,LineSegments,LineBasicNodeMaterial,BufferGeometry,
  PlaneGeometry,
  HemisphereLight,DirectionalLight,PMREMGenerator,RenderTarget,UnsignedByteType,WebGPUCoordinateSystem,
  ACESFilmicToneMapping,SRGBColorSpace,PCFShadowMap,type Material
 } from 'three/webgpu';
 import {RoomEnvironment} from 'three/addons/environments/RoomEnvironment.js';
 import {TubeStream} from './TubeStream';
+import {InkMaterial} from './InkMaterial';
+import {displayPixelRatio,INK_RADIUS} from './renderQuality';
 import {CogMechanism} from './CogMechanism';
 import {appearanceOf,strandColor,layerHeights} from './appearance';
 import {poseAt,penAt,type Point} from './geometry';
@@ -59,8 +61,8 @@ export class StudioRenderer{
  }
  private removeDrawing(id:string){const d=this.drawings.get(id);if(!d)return;for(const stream of d.streams)stream.dispose();d.materials.forEach(material=>material.dispose());this.scene.remove(d.group);this.drawings.delete(id);}
  private makeDrawing(runtime:Runtime,key:string){
-  const a=appearanceOf(runtime.layer),materials=runtime.layer.pens.map(pen=>a.kind==='wire'?new MeshStandardNodeMaterial({color:strandColor(a,pen.color),metalness:.92,roughness:a.roughness}):new MeshBasicNodeMaterial({color:pen.color}));
-  const radius=a.kind==='wire'?a.diameter/2:.7,group=new Group(),streams=runtime.paths.map((path,i)=>new TubeStream(path,materials[i],radius,a.kind==='wire'?radius:.025));streams.forEach(stream=>group.add(stream.group));
+  const a=appearanceOf(runtime.layer),materials=runtime.layer.pens.map(pen=>a.kind==='wire'?new MeshStandardNodeMaterial({color:strandColor(a,pen.color),metalness:.92,roughness:a.roughness}):new InkMaterial(pen.color));
+  const radius=a.kind==='wire'?a.diameter/2:INK_RADIUS,group=new Group(),streams=runtime.paths.map((path,i)=>new TubeStream(path,materials[i],radius,a.kind==='wire'?radius:.025,a.kind==='wire'));streams.forEach(stream=>group.add(stream.group));
   const drawing={runtime,group,streams,materials,geometryKey:key,paths:runtime.paths};this.drawings.set(runtime.layer.id,drawing);this.scene.add(group);return drawing;
  }
  private sync(frame:Frame,unlimited=false){
@@ -98,6 +100,8 @@ export class StudioRenderer{
   const viewport=frame.viewport??initialViewport,{center,extent}=viewport,aspect=width/height,half=extent*Math.max(1,1/aspect),distance=Math.max(1000,extent*3);
   this.camera.left=-half*aspect;this.camera.right=half*aspect;this.camera.top=half;this.camera.bottom=-half;this.camera.far=Math.max(5000,distance*5);
   this.camera.position.set(center.x,-center.y,distance);this.camera.lookAt(center.x,-center.y,0);this.camera.updateProjectionMatrix();this.camera.updateMatrixWorld();
+  const unitsPerPixel=(this.camera.top-this.camera.bottom)/height;
+  for(const drawing of this.drawings.values())for(const material of drawing.materials)if(material instanceof InkMaterial)material.setPixelScale(unitsPerPixel);
   this.surface.position.set(center.x,-center.y,-.1);this.surface.scale.setScalar(Math.max(1,extent/1000));
   const lightScale=Math.max(1,extent/310);this.light.position.set(center.x-200*lightScale,-center.y+300*lightScale,600*lightScale);this.light.target.position.set(center.x,-center.y,0);this.fill.position.set(center.x+300*lightScale,-center.y-100*lightScale,250*lightScale);
   const shadow=this.light.shadow.camera;shadow.left=shadow.bottom=-extent;shadow.right=shadow.top=extent;shadow.far=2200*lightScale;shadow.updateProjectionMatrix();
@@ -112,7 +116,7 @@ export class StudioRenderer{
  }
  render(frame:Frame){
   if(this.disposed||this.exporting)return;this.last=frame;
-  const rect=this.renderer.domElement.getBoundingClientRect(),ratio=Math.min(window.devicePixelRatio||1,2);
+  const rect=this.renderer.domElement.getBoundingClientRect(),ratio=displayPixelRatio(rect.width,rect.height,window.devicePixelRatio);
   if(rect.width<1||rect.height<1)return;
   if(this.width!==rect.width||this.height!==rect.height||this.pixelRatio!==ratio){this.width=rect.width;this.height=rect.height;this.pixelRatio=ratio;this.renderer.setPixelRatio(ratio);this.renderer.setSize(rect.width,rect.height,false);}
   this.sync(frame);this.configureCamera(this.width,this.height,frame);this.updateMechanism(frame);this.renderer.render(this.scene,this.camera);

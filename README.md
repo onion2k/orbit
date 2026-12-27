@@ -34,6 +34,8 @@ Layers occupy separate heights in stack order, so a higher wire layer passes abo
 
 Under **Graphics compatibility**, choose WebGL2 explicitly when needed. `?renderer=webgl` also forces that backend for testing. Backend changes preserve paths and progress. A readable error and retry action appear if graphics initialization fails. A WebGPU device failure also attempts WebGL2 fallback.
 
+The live canvas uses the device pixel density up to 4×, with an eight-million-pixel budget to bound display buffers. Ink has a minimum screen width of 1.25 CSS pixels when zoomed out; a vertex-shader adjustment changes stroke coverage without changing sampled paths or rebuilding geometry. Ink uses unlit color with no tone mapping or cast shadows; wire retains physical shading and shadows.
+
 The rendering library is loaded lazily. Lighting uses a generated room environment, with no external image assets. Export uses an isolated GPU renderer, an offscreen target, and asynchronous pixel readback, including backend-specific row orientation, then encodes a PNG. Export render passes never alter the live canvas state. It does not export a screenshot of the interface or the thumbnail canvases.
 
 ## Layers
@@ -116,6 +118,7 @@ Project files store deterministic mechanism settings and traced distances instea
 - `src/CogMechanism.test.ts`: plastic properties, ring openings, handle ordering, and mirrored rolling-contact alignment.
 - `src/StudioRenderer.ts`: dual-backend GPU scene, lighting, material paths, gear overlays, camera projection, picking, and PNG readback.
 - `src/appearance.ts`: default ink materials and physical stacking heights.
+- `src/InkMaterial.ts`, `src/renderQuality.ts`, and `src/renderQuality.test.ts`: native-density display rendering, bounded buffers, and readable ink without resampling artwork.
 - `src/placement.ts` and `src/placement.test.ts`: snapping, placement, world bounds, fit, grid density, zoom, and blank-layer regression checks.
 - `src/LayerPosition.tsx`: exact ring coordinates and placement in the current view.
 - `src/renderModel.test.ts`, `src/pathSampling.test.ts`, and `src/TubeStream.test.ts`: path preservation, bounded geometry, tube frames, and incremental buffer joins.

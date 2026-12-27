@@ -11,9 +11,9 @@ export class TubeStream{
  private capGeometry:SphereGeometry;
  private start:Mesh;
  private tip:Mesh;
- constructor(source:Point[],private material:Material,private radius:number,private verticalRadius:number){
+ constructor(source:Point[],private material:Material,private radius:number,private verticalRadius:number,private shadows=true){
   this.source=source;this.capGeometry=new SphereGeometry(1,8,6);this.start=new Mesh(this.capGeometry,material);this.tip=new Mesh(this.capGeometry,material);
-  for(const cap of [this.start,this.tip]){cap.scale.set(radius,radius,verticalRadius);cap.castShadow=true;cap.receiveShadow=true;cap.visible=false;this.group.add(cap);}
+  for(const cap of [this.start,this.tip]){cap.scale.set(radius,radius,verticalRadius);cap.castShadow=this.shadows;cap.receiveShadow=this.shadows;cap.visible=false;this.group.add(cap);}
  }
  get pending(){return this.source.length-this.consumed;}
  private createChunk(start:number){
@@ -23,7 +23,7 @@ export class TubeStream{
    indices.set([a,c,b,a,d,c],offset);
   }
   geometry.setAttribute('position',position);geometry.setAttribute('normal',normal);geometry.setIndex(new BufferAttribute(indices,1));geometry.setDrawRange(0,0);
-  const mesh=new Mesh(geometry,this.material);mesh.frustumCulled=false;mesh.castShadow=true;mesh.receiveShadow=true;this.group.add(mesh);
+  const mesh=new Mesh(geometry,this.material);mesh.frustumCulled=false;mesh.castShadow=this.shadows;mesh.receiveShadow=this.shadows;this.group.add(mesh);
   const chunk={geometry,mesh,position,normal,rings:0,globalStart:start,dirtyStart:Infinity,dirtyEnd:0};this.chunks.push(chunk);return chunk;
  }
  private ring(chunk:Chunk,local:number,global:number){
