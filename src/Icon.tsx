@@ -1,5 +1,7 @@
 import type {ReactNode} from 'react';
 const drawings={
+ undo:<path d="M9 5 4 10l5 5M4 10h10a6 6 0 0 1 6 6v2"/>,
+ redo:<path d="m15 5 5 5-5 5m5-5H10a6 6 0 0 0-6 6v2"/>,
  orbit:<><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="2" fill="currentColor" stroke="none"/><circle cx="18" cy="6.7" r="2.4" fill="currentColor" stroke="none"/></>,
  layers:<><path d="m12 3 9 5-9 5-9-5 9-5Z"/><path d="m3 12 9 5 9-5M3 16l9 5 9-5"/></>,
  pattern:<><path d="M4 6h16M4 12h16M4 18h16"/><circle cx="9" cy="6" r="2" fill="white"/><circle cx="15" cy="12" r="2" fill="white"/><circle cx="9" cy="18" r="2" fill="white"/></>,

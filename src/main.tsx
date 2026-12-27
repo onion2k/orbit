@@ -13,6 +13,7 @@ import {positionOf,snapPoint,cleanPoint,fitViewport,zoomViewport,pinchViewport,i
 import {appearanceOf,DEFAULT_SAND_COLOR,type Appearance} from './appearance';
 import type {StudioRenderer} from './StudioRenderer';
 import {AUTOSAVE_KEY,readAutosave,parseProject,serializeProject,type Project} from './project';
+import {EditHistory} from './history';
 import './style.css';
 const shapes:Shape[]=['Circle','Oval','Square','Rectangle','Triangle','Rounded polygon','Star','Flower'];
 const icons:IconName[]=['circle','oval','square','rectangle','triangle','polygon','star','flower'];
@@ -23,7 +24,7 @@ type Gesture={edited:boolean;kind:'pen'|'pan'|'ring';id:string;running:boolean;f
 function App(){
  const[recovery]=useState(readAutosave);
  const[engine]=useState(()=>{const e=new LayerEngine();if(recovery.project)e.restore(recovery.project.layers,recovery.project.distances);return e;});
- const[layers,setLayers]=useState<Layer[]>(()=>recovery.project?.layers??[createLayer()]);
+ const[layers,applyLayers]=useState<Layer[]>(()=>recovery.project?.layers??[createLayer()]);
  const[selectedId,setSelectedId]=useState(recovery.project?.selectedId??layers[0].id);
  const[snapshots,setSnapshots]=useState<Record<string,LayerSnapshot>>({});
  const[running,setRunning]=useState(!recovery.project),[finishing,setFinishing]=useState(false),[show,setShow]=useState(recovery.project?.show??true),[speed,setSpeed]=useState(recovery.project?.speed??1),[activePen,setActivePen]=useState(0),[background,setBackground]=useState(recovery.project?.background??'#fcfaf5'),[sandColor,setSandColor]=useState(recovery.project?.sandColor??DEFAULT_SAND_COLOR),[mobilePanel,setMobilePanel]=useState<MobilePanel|null>(null);
@@ -38,6 +39,40 @@ function App(){
  const projectInput=useRef<HTMLInputElement>(null),lastSaved=useRef(''),autosaveBlocked=useRef(Boolean(recovery.error));
  const[projectMessage,setProjectMessage]=useState(recovery.project?'Autosave restored · paused':recovery.error||'Autosave ready');
  const[projectError,setProjectError]=useState(recovery.error),[opening,setOpening]=useState(false);
+ const history=useRef(new EditHistory());
+ const inputGroup=useRef<object|undefined>(undefined);
+ function artwork(){return {layers,selectedId,activePen,background,sandColor};}
+ function record(restart?:string){
+  history.current.record(artwork(),engine,drag.current??inputGroup.current,restart);
+ }
+ function setLayers(edit:React.SetStateAction<Layer[]>){
+  const next=typeof edit==='function'?edit(layers):edit;
+  if(next===layers||next.every((layer,i)=>layer===layers[i]||JSON.stringify(layer)===JSON.stringify(layers[i]))&&next.length===layers.length)return;
+  record();
+  applyLayers(next);
+ }
+ function stepHistory(direction:'undo'|'redo'){
+  if(exportingRef.current||drag.current||pinch.current||opening)return;
+  const next=history.current.step(direction,artwork(),engine);
+  if(!next)return;
+  inputGroup.current=undefined;
+  applyLayers(next.layers);setSelectedId(next.selectedId);setActivePen(next.activePen);
+  setBackground(next.background);setSandColor(next.sandColor);
+  setFinishing(false);setRunning(false);setSnapshots(engine.snapshots());
+ }
+ useEffect(()=>{
+  function shortcut(event:KeyboardEvent){
+   if(event.defaultPrevented||event.altKey||!(event.ctrlKey||event.metaKey))return;
+   const target=event.target as HTMLElement;
+   if(target.isContentEditable||target.closest('textarea,select,input:not([type=range]):not([type=color]):not([type=checkbox])'))return;
+   const key=event.key.toLowerCase();
+   if(key!=='z'&&key!=='y')return;
+   event.preventDefault();
+   stepHistory(key==='y'||event.shiftKey?'redo':'undo');
+  }
+  window.addEventListener('keydown',shortcut);
+  return()=>window.removeEventListener('keydown',shortcut);
+ },[layers,selectedId,activePen,background,sandColor,opening]);
  function captureProject():Project{
   const distances:Record<string,number>=Object.create(null);for(const layer of layers){const r=engine.runtimes.get(layer.id);distances[layer.id]=r?.restoreDistance??r?.distance??0;}
   return{format:'orbit-project',version:1,savedAt:new Date().toISOString(),layers,distances,selectedId,background,sandColor,show,speed,viewAngle:'overhead',viewport:viewportRef.current,grid};
@@ -65,7 +100,7 @@ function App(){
    // Keep the current project recoverable before replacing it.
    try{localStorage.setItem('orbit.project.before-open.v1',serializeProject(captureRef.current()));}catch{}
    drag.current=null;pinch.current=null;touches.current.clear();engine.draggingLayer=null;engine.restore(project.layers,project.distances);
-   setLayers(project.layers);setSelectedId(project.selectedId);setActivePen(0);setBackground(project.background);setSandColor(project.sandColor);setShow(project.show);setSpeed(project.speed);setView(project.viewport);setGrid(project.grid);setRunning(false);setFinishing(false);setSnapshots(engine.snapshots());autosaveBlocked.current=false;lastSaved.current='';setProjectError('');setProjectMessage('Project opened · paused');
+   history.current=new EditHistory();applyLayers(project.layers);setSelectedId(project.selectedId);setActivePen(0);setBackground(project.background);setSandColor(project.sandColor);setShow(project.show);setSpeed(project.speed);setView(project.viewport);setGrid(project.grid);setRunning(false);setFinishing(false);setSnapshots(engine.snapshots());autosaveBlocked.current=false;lastSaved.current='';setProjectError('');setProjectMessage('Project opened · paused');
   }catch(error){setProjectError(`Couldn’t open project. ${error instanceof Error?error.message:'Please try another file.'}`);}
   finally{setOpening(false);if(projectInput.current)projectInput.current.value='';}
  }
@@ -129,7 +164,7 @@ function App(){
  function change(id:string,patch:Partial<Layer>){setLayers(old=>editLayer(old,id,layer=>({...layer,...patch})));}
  function update(key:keyof Settings,value:unknown){setLayers(old=>editLayer(old,selectedId,layer=>({...layer,settings:{...layer.settings,[key]:value}})));setFinishing(false);setRunning(true);}
  function updatePens(edit:(pens:Pen[])=>Pen[]){setLayers(old=>editLayer(old,selectedId,layer=>({...layer,pens:edit(layer.pens)})));if(!drag.current){setFinishing(false);setRunning(true);}}
- function restartSelected(){engine.restart(selectedId);change(selectedId,{started:true});setSnapshots(engine.snapshots());setFinishing(false);setRunning(true);}
+ function restartSelected(){record(selectedId);engine.restart(selectedId);applyLayers(editLayer(layers,selectedId,l=>({...l,started:true})));setSnapshots(engine.snapshots());setFinishing(false);setRunning(true);}
  function select(id:string){setSelectedId(id);setActivePen(0);}
  function add(index:number|null){const layer=index===null?createBlankLayer(layers):createLayer(index,layers);layer.position=snapPoint(viewportRef.current.center,grid);setLayers([...layers,layer]);select(layer.id);setFinishing(false);if(index===null){setShow(true);setTool('ring');}else setRunning(true);}
  function duplicate(){const layer=duplicateLayer(selected,layers);engine.copy(selectedId,layer);setLayers([...layers,layer]);select(layer.id);}
@@ -195,9 +230,19 @@ function App(){
  const slider=(label:string,key:keyof Settings,min:number,max:number,step=1,inputMax=max)=><NumericSlider label={label} name={key} min={min} max={max} step={step} inputMax={inputMax} value={Number(s[key])} onChange={value=>update(key,value)}/>;
  const playing=running||finishing;
  const status=selectedBlank?'Ready to draw':!selected.visible?'Layer hidden':checking?'Checking clearance…':progress===1?'Drawing complete':!clearance?.fits?'Adjust gear contact':finishing?'Finishing visible layers…':running?'Drawing':'Paused';
- const studioInfo=<><details><summary>About Orbit</summary><p>Each layer has its own pattern and pens. Editing the mechanism restarts the selected layer. Hidden layers are paused.</p><p>Both outlines use equal tooth spacing and whole tooth counts. Gear size snaps to the closest compatible count. Noncircular tooth contact and sampled clearance checks remain approximate. The studio prefers WebGPU and automatically falls back to WebGL2. Project files and local autosave preserve layers, placement, materials, and drawing progress. Undo is not implemented yet.</p></details><details className="graphics-settings"><summary>Graphics compatibility</summary><label>Renderer<select aria-label="Graphics renderer" value={backendChoice} onChange={e=>setBackendChoice(e.target.value as 'auto'|'webgl')}><option value="auto">Automatic · WebGPU preferred</option><option value="webgl">WebGL2 compatibility</option></select></label></details></>;
- return <div className="app" data-mobile-panel={mobilePanel??'canvas'}>
-  <header><a className="brand" href="./" aria-label="Orbit home"><Icon name="orbit" size={28}/><span>Orbit</span></a><div className="project">Drawing <span>{layers.length} {layers.length===1?'layer':'layers'}</span></div><button disabled={graphics.state!=='ready'||exporting} onClick={exportPNG}><Icon name="export"/><span>{exporting?'Saving…':'Save PNG'}</span></button></header>
+ const studioInfo=<><details><summary>About Orbit</summary><p>Each layer has its own pattern and pens. Editing the mechanism restarts the selected layer. Hidden layers are paused.</p><p>Both outlines use equal tooth spacing and whole tooth counts. Gear size snaps to the closest compatible count. Noncircular tooth contact and sampled clearance checks remain approximate. The studio prefers WebGPU and automatically falls back to WebGL2. Project files and local autosave preserve layers, placement, materials, and drawing progress. Undo and redo cover the last 100 edits in this session. Use Ctrl or Command + Z to undo and add Shift to redo. Restoring an edit pauses drawing. Opening a project or refreshing clears history.</p></details><details className="graphics-settings"><summary>Graphics compatibility</summary><label>Renderer<select aria-label="Graphics renderer" value={backendChoice} onChange={e=>setBackendChoice(e.target.value as 'auto'|'webgl')}><option value="auto">Automatic · WebGPU preferred</option><option value="webgl">WebGL2 compatibility</option></select></label></details></>;
+ return <div className="app" data-mobile-panel={mobilePanel??'canvas'}
+  onPointerDownCapture={event=>{
+   const target=event.target as HTMLElement;
+   inputGroup.current=target.matches('input[type=range],input[type=color]')?{}:undefined;
+  }}
+  onKeyDownCapture={()=>{inputGroup.current=undefined;}}>
+  <header><a className="brand" href="./" aria-label="Orbit home"><Icon name="orbit" size={28}/><span>Orbit</span></a><div className="project">Drawing <span>{layers.length} {layers.length===1?'layer':'layers'}</span></div>
+   <div className="history-actions" role="group" aria-label="Edit history">
+    <button title="Undo" aria-label="Undo" disabled={exporting||opening||!history.current.canUndo} onClick={()=>stepHistory('undo')}><Icon name="undo"/></button>
+    <button title="Redo" aria-label="Redo" disabled={exporting||opening||!history.current.canRedo} onClick={()=>stepHistory('redo')}><Icon name="redo"/></button>
+   </div>
+   <button disabled={graphics.state!=='ready'||exporting} onClick={exportPNG}><Icon name="export"/><span>{exporting?'Saving…':'Save PNG'}</span></button></header>
   <div ref={projectPanel} className="project-tools" id="project-panel" aria-label="Project tools"><div className="sheet-heading"><div><strong>Project</strong><small>Save, open, or recover a project</small></div><button className="sheet-close" aria-label="Close project tools" onClick={closeMobilePanel}><Icon name="close"/></button></div><button onClick={saveProject}><Icon name="save"/>Save project</button><button disabled={opening||exporting} onClick={()=>projectInput.current?.click()}><Icon name="project"/>{opening?'Opening…':'Open project'}</button><details><summary><Icon name="restart"/>Recovery<Icon name="down" size={16}/></summary><div className="recovery-menu"><button disabled={opening||exporting} onClick={recoverPrevious}>Restore project from before last open</button><p>Autosave stays in this browser. Project files are portable. Opened projects resume paused.</p></div></details><div className="mobile-info">{studioInfo}</div><span className="project-save-state" role="status"><Icon name="check" size={16}/>{projectMessage}</span><input ref={projectInput} type="file" accept=".orbit,.json,application/json" aria-label="Open Orbit project file" hidden onChange={e=>{const file=e.target.files?.[0];if(file)void openProject(file);}}/></div>
   {projectError&&<p className="project-error" role="alert">{projectError}</p>}
   <main><section className="workspace">
@@ -216,7 +261,7 @@ function App(){
    <div className="grid-tools" data-group="Grid"><label><input type="checkbox" checked={grid.visible} disabled={exporting} onChange={e=>setGrid(old=>({...old,visible:e.target.checked}))}/> Show grid</label><label><input type="checkbox" checked={grid.snap} disabled={exporting} onChange={e=>setGrid(old=>({...old,snap:e.target.checked,visible:e.target.checked?true:old.visible}))}/> Snap to grid</label><label className="grid-spacing">Grid spacing<select aria-label="Grid spacing" value={grid.size} disabled={exporting} onChange={e=>setGrid(old=>({...old,size:+e.target.value}))}>{[10,25,50,100].map(n=><option key={n} value={n}>{n} units</option>)}</select></label></div>
    <div className="underbar" data-group="Grid"><label><input type="checkbox" checked={show} onChange={e=>setShow(e.target.checked)}/> Show mechanism</label><span>{mesh?`${mesh.trackCount} : ${mesh.gearCount} teeth · `:''}playback controls visible layers</span></div>
    </div><div className="panel-pattern">
-   <section className="control-section material-panel" data-group="Style" aria-label="Layer material"><div className="section-title">Drawing style</div><div className="segmented"><button aria-pressed={appearance.kind==='ink'} className={appearance.kind==='ink'?'selected':''} onClick={()=>changeAppearance({kind:'ink'})}>Ink</button><button aria-pressed={appearance.kind==='sand'} className={appearance.kind==='sand'?'selected':''} onClick={()=>changeAppearance({kind:'sand'})}>Zen Garden</button></div>{appearance.kind==='sand'&&<><NumericSlider label="Rake width" name="rake-width" min={1} max={64} step={.1} value={appearance.rakeWidth} onChange={rakeWidth=>changeAppearance({rakeWidth})}/><NumericSlider label="Groove depth" name="groove-depth" min={.2} max={2} step={.05} value={appearance.grooveDepth} onChange={grooveDepth=>changeAppearance({grooveDepth})}/><label className="background sand-color">Sand color<input aria-label="Sand color" type="color" value={sandColor} onChange={e=>setSandColor(e.target.value)}/></label></>}<p className="control-hint">{appearance.kind==='sand'?'Each pen draws five parallel furrows. Sand color applies to all sand layers. ':''}Style changes keep your progress.</p></section>
+   <section className="control-section material-panel" data-group="Style" aria-label="Layer material"><div className="section-title">Drawing style</div><div className="segmented"><button aria-pressed={appearance.kind==='ink'} className={appearance.kind==='ink'?'selected':''} onClick={()=>changeAppearance({kind:'ink'})}>Ink</button><button aria-pressed={appearance.kind==='sand'} className={appearance.kind==='sand'?'selected':''} onClick={()=>changeAppearance({kind:'sand'})}>Zen Garden</button></div>{appearance.kind==='sand'&&<><NumericSlider label="Rake width" name="rake-width" min={1} max={64} step={.1} value={appearance.rakeWidth} onChange={rakeWidth=>changeAppearance({rakeWidth})}/><NumericSlider label="Groove depth" name="groove-depth" min={.2} max={2} step={.05} value={appearance.grooveDepth} onChange={grooveDepth=>changeAppearance({grooveDepth})}/><label className="background sand-color">Sand color<input aria-label="Sand color" type="color" value={sandColor} onChange={e=>{record();setSandColor(e.target.value);}}/></label></>}<p className="control-hint">{appearance.kind==='sand'?'Each pen draws five parallel furrows. Sand color applies to all sand layers. ':''}Style changes keep your progress.</p></section>
    <section className="control-section mechanism"><div className="section-title">Mechanism</div>
     <div className="sheet-group" data-group="Path"><label className="field-title">Fixed path</label><div className="shape-grid">{shapes.map((shape,i)=><button className={s.shape===shape?'selected':''} key={shape} onClick={()=>update('shape',shape)}><Icon name={icons[i]} size={26}/><span>{shape}</span></button>)}</div>{!['Circle','Oval','Flower'].includes(s.shape)&&slider('Corner rounding','rounding',.02,.45,.01)}{['Star','Flower','Rounded polygon'].includes(s.shape)&&slider('Points / petals','detail',3,16)}</div>
     <div className="sheet-group" data-group="Gear"><div className="gear-options"><div><label className="field-title">Moving gear</label><div className="segmented">{['Circle','Oval'].map(g=><button className={s.gear===g?'selected':''} key={g} onClick={()=>update('gear',g)}><Icon name={g==='Circle'?'circle':'oval'} size={18}/>{g}</button>)}</div></div><div><label className="field-title">Contact</label><div className="segmented"><button className={!s.outside?'selected':''} onClick={()=>update('outside',false)}>Inside</button><button className={s.outside?'selected':''} onClick={()=>update('outside',true)}>Outside</button></div></div></div>
@@ -225,7 +270,7 @@ function App(){
     {clearance?.state==='error'&&<div className="warning" role="status">Couldn’t check contact. Change a mechanism setting to retry.</div>}{clearance?.state==='ready'&&!clearance.fits&&<div className="warning" role="status">{clearance.pitchFits?'The teeth have insufficient clearance. Try finer tooth spacing, a rounder gear, or a smaller radius.':'This gear intersects the path. Reduce its radius, increase corner rounding, or try outside contact.'} This layer is paused.</div>}
    </section>
    </div><div className="panel-pens">
-   <section className="control-section"><div className="section-title">Pens</div><div className="pen-list">{pens.map((pen,i)=><div className={'pen-row '+(activePen===i?'active':'')} key={i}><button onClick={()=>setActivePen(i)}>Pen {i+1}</button><input aria-label={'Pen '+(i+1)+' color'} type="color" value={pen.color} onChange={e=>updatePens(old=>old.map((p,j)=>i===j?{...p,color:e.target.value}:p))}/><button aria-label={'Remove pen '+(i+1)} disabled={pens.length===1} onClick={()=>{updatePens(old=>old.filter((_,j)=>j!==i));setActivePen(0);}}><Icon name="trash" size={18}/></button></div>)}</div><button className="add-pen" disabled={pens.length>=6} onClick={()=>{updatePens(old=>[...old,{x:.3,y:-.5,color:['#9c7baf','#c89d4a','#5d8971','#457caa'][Math.max(0,old.length-2)%4]}]);setActivePen(pens.length);}}><Icon name="plus" size={18}/>Add a pen</button><label className="background">Paper color<input aria-label="Paper color" type="color" value={background} onChange={e=>setBackground(e.target.value)}/></label><div className="desktop-info">{studioInfo}</div></section>
+   <section className="control-section"><div className="section-title">Pens</div><div className="pen-list">{pens.map((pen,i)=><div className={'pen-row '+(activePen===i?'active':'')} key={i}><button onClick={()=>setActivePen(i)}>Pen {i+1}</button><input aria-label={'Pen '+(i+1)+' color'} type="color" value={pen.color} onChange={e=>updatePens(old=>old.map((p,j)=>i===j?{...p,color:e.target.value}:p))}/><button aria-label={'Remove pen '+(i+1)} disabled={pens.length===1} onClick={()=>{updatePens(old=>old.filter((_,j)=>j!==i));setActivePen(0);}}><Icon name="trash" size={18}/></button></div>)}</div><button className="add-pen" disabled={pens.length>=6} onClick={()=>{updatePens(old=>[...old,{x:.3,y:-.5,color:['#9c7baf','#c89d4a','#5d8971','#457caa'][Math.max(0,old.length-2)%4]}]);setActivePen(pens.length);}}><Icon name="plus" size={18}/>Add a pen</button><label className="background">Paper color<input aria-label="Paper color" type="color" value={background} onChange={e=>{record();setBackground(e.target.value);}}/></label><div className="desktop-info">{studioInfo}</div></section>
    </div>
   </MobileSettingsSheet></main>
   <nav ref={dock} className="mobile-dock" aria-label="Studio tools">{(['layers','pattern','pens','project'] as const).map((panel,i)=><button key={panel} data-panel={panel} aria-expanded={mobilePanel===panel} aria-controls={panel==='project'?'project-panel':'settings-panel'} className={mobilePanel===panel?'selected':''} onClick={()=>mobilePanel===panel?closeMobilePanel():setMobilePanel(panel)}><Icon name={panel} size={23}/>{['Layers','Pattern','Pens','Project'][i]}</button>)}</nav>

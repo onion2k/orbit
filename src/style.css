@@ -121,3 +121,12 @@ details{margin-top:16px;border-top:1px solid var(--line);padding-top:8px;color:v
  .project-tools .mobile-info .graphics-settings label{padding:0 6px}
 }
 @media(max-width:360px){.gear-options{gap:6px}.gear-options button{font-size:11px}}
+
+.history-actions{margin-left:auto;display:flex;gap:2px}
+.history-actions button{width:40px;padding:0;border:0;color:var(--blue-strong)}
+.history-actions button:disabled{color:var(--secondary)}
+.history-actions+button{margin-left:0}
+@media(max-width:360px){
+ header{gap:5px;padding:0 8px}
+ .history-actions button{width:36px}
+}
