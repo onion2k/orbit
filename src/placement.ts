@@ -36,3 +36,8 @@ export function gridSegments(viewport:Viewport,aspect:number,spacing:number){
  for(let index=minY;index<=maxY;index++){const target=index%5===0?major:minor;target.push({x:minX*step,y:index*step},{x:maxX*step,y:index*step});}
  return{minor,major,step};
 }
+
+export function pinchViewport(viewport:Viewport,startDistance:number,distance:number,anchor:Point,midpointDelta:Point):Viewport{
+ const zoomed=zoomViewport(viewport,Math.max(1,startDistance)/Math.max(1,distance),anchor),ratio=zoomed.extent/viewport.extent;
+ return{...zoomed,center:cleanPoint({x:zoomed.center.x-midpointDelta.x*ratio,y:zoomed.center.y-midpointDelta.y*ratio})};
+}

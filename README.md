@@ -20,7 +20,7 @@ npm test
 
 Choose a preset, then change the fixed path, moving gear, inside/outside contact, and tooth spacing. The mechanism is visible by default. Pause to inspect it; drag a colored pen point to change its position. Mechanism and pen changes restart the drawing. Increasing revolutions continues the existing trace; shortening below the current progress restarts it. Finish renders quickly in cancellable chunks while showing progress. Save PNG renders the current material scene at 2048 × 2048, including lighting and shadows, without the mechanism overlay.
 
-The proof includes a WebGPU canvas with automatic WebGL2 fallback, live metal wire, visible meshing tooth outlines, all eight path families, circle and oval moving gears, up to six colored pens, background colors, speed adjustment, and finite drawing durations. It has a desktop panel and a collapsible mobile control panel.
+The proof includes a WebGPU canvas with automatic WebGL2 fallback, live metal wire, visible meshing tooth outlines, all eight path families, circle and oval moving gears, up to six colored pens, background colors, speed adjustment, and finite drawing durations. It has a desktop sidebar and a canvas-first phone layout with a bottom toolbar for Layers, Pattern, Pens, and Project. Phone settings open in compact, expandable panels without resizing the canvas; playback remains on the drawing screen.
 
 ## GPU rendering and materials
 
@@ -136,3 +136,9 @@ Live app: https://onion2k.github.io/orbit/
 Pushes to `main` run tests, build, and deploy through `.github/workflows/deploy.yml`. The production Vite base is `/orbit/`; the development server remains at `/`. To preview the production build locally, run `npm run build` followed by `npx vite preview` and open `http://localhost:4173/orbit/`.
 
 Autosave is local to each browser and origin. Use Save project and Open project to move a study from localhost to the hosted app or between desktop and mobile.
+
+## Mobile studio
+
+Phone controls start closed to maximize drawing space. Use the bottom toolbar to open Layers (including positions, grid, and mechanism visibility), Pattern (materials and mechanism), Pens (pens, paper, and graphics options), or Project (save/open/recovery). Settings panels scroll independently; the expand button reveals more controls, and the close button returns to drawing. Portrait, landscape, browser viewport changes, and device safe areas are supported.
+
+One finger follows the selected Pan canvas / Move ring tool or edits a pen handle. Two fingers always pan and pinch zoom the view without moving a layer. Lifting one finger waits until the gesture ends, so it cannot accidentally drag a ring or pen. Tapping a pen selects it without restarting; dragging it restarts only its layer.

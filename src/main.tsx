@@ -7,26 +7,30 @@ import {createLayer,createBlankLayer,duplicateLayer,editLayer,moveLayer,removeLa
 import {LayerEngine,type LayerSnapshot} from './LayerEngine';
 import {LayerPanel} from './LayerPanel';
 import {LayerPosition} from './LayerPosition';
-import {positionOf,snapPoint,cleanPoint,fitViewport,zoomViewport,initialViewport,initialGrid,type Viewport,type GridSettings} from './placement';
+import {positionOf,snapPoint,cleanPoint,fitViewport,zoomViewport,pinchViewport,initialViewport,initialGrid,type Viewport,type GridSettings} from './placement';
 import {appearanceOf,type Appearance} from './appearance';
 import type {StudioRenderer} from './StudioRenderer';
 import {AUTOSAVE_KEY,readAutosave,parseProject,serializeProject,type Project} from './project';
 import './style.css';
 const shapes:Shape[]=['Circle','Oval','Square','Rectangle','Triangle','Rounded polygon','Star','Flower'];
 const icons=['◯','⬭','□','▭','△','⬡','☆','❀'];
-type Gesture={kind:'pen'|'pan'|'ring';id:string;running:boolean;finishing:boolean;pen:number;client:Point;basis:{x:Point;y:Point};origin:Point;center:Point};
+type MobilePanel='layers'|'pattern'|'pens'|'project';
+const mobileQuery='(max-width:760px), (max-height:500px) and (max-width:1000px)';
+type Pinch={viewport:Viewport;distance:number;midpoint:Point;anchor:Point;basis:{x:Point;y:Point};running:boolean;finishing:boolean};
+type Gesture={edited:boolean;kind:'pen'|'pan'|'ring';id:string;running:boolean;finishing:boolean;pen:number;client:Point;basis:{x:Point;y:Point};origin:Point;center:Point};
 function App(){
  const[recovery]=useState(readAutosave);
  const[engine]=useState(()=>{const e=new LayerEngine();if(recovery.project)e.restore(recovery.project.layers,recovery.project.distances);return e;});
  const[layers,setLayers]=useState<Layer[]>(()=>recovery.project?.layers??[createLayer()]);
  const[selectedId,setSelectedId]=useState(recovery.project?.selectedId??layers[0].id);
  const[snapshots,setSnapshots]=useState<Record<string,LayerSnapshot>>({});
- const[running,setRunning]=useState(!recovery.project),[finishing,setFinishing]=useState(false),[show,setShow]=useState(recovery.project?.show??true),[speed,setSpeed]=useState(recovery.project?.speed??1),[activePen,setActivePen]=useState(0),[background,setBackground]=useState(recovery.project?.background??'#fcfaf5'),[mobileOpen,setMobileOpen]=useState(true);
+ const[running,setRunning]=useState(!recovery.project),[finishing,setFinishing]=useState(false),[show,setShow]=useState(recovery.project?.show??true),[speed,setSpeed]=useState(recovery.project?.speed??1),[activePen,setActivePen]=useState(0),[background,setBackground]=useState(recovery.project?.background??'#fcfaf5'),[mobilePanel,setMobilePanel]=useState<MobilePanel|null>(null),[mobileExpanded,setMobileExpanded]=useState(false);
  const canvas=useRef<HTMLCanvasElement>(null),lastTime=useRef(0),lastPulse=useRef(0);
  const studio=useRef<StudioRenderer|null>(null),exportingRef=useRef(false);
  const[backendChoice,setBackendChoice]=useState<'auto'|'webgl'>(()=>new URLSearchParams(location.search).get('renderer')==='webgl'?'webgl':'auto');
  const[graphics,setGraphics]=useState({state:'loading',backend:'',message:''}),[rendererAttempt,setRendererAttempt]=useState(0),[exporting,setExporting]=useState(false),[exportError,setExportError]=useState('');
- const drag=useRef<Gesture|null>(null),spaceHeld=useRef(false);
+ const drag=useRef<Gesture|null>(null),spaceHeld=useRef(false),touches=useRef(new Map<number,Point>()),pinch=useRef<Pinch|null>(null);
+ const dock=useRef<HTMLElement>(null),settingsPanel=useRef<HTMLElement>(null),projectPanel=useRef<HTMLDivElement>(null);
  const[viewport,setViewport]=useState<Viewport>(recovery.project?.viewport??initialViewport),[grid,setGrid]=useState<GridSettings>(recovery.project?.grid??initialGrid),[tool,setTool]=useState<'pan'|'ring'>('pan');
  const viewportRef=useRef(viewport);
  const projectInput=useRef<HTMLInputElement>(null),lastSaved=useRef(''),autosaveBlocked=useRef(Boolean(recovery.error));
@@ -39,7 +43,7 @@ function App(){
  const captureRef=useRef(captureProject);captureRef.current=captureProject;
  useEffect(()=>{
   function save(){
-   if(autosaveBlocked.current||drag.current)return;
+   if(autosaveBlocked.current||drag.current||pinch.current)return;
    const project=captureRef.current(),content=JSON.stringify({...project,savedAt:''});if(content===lastSaved.current)return;
    try{localStorage.setItem(AUTOSAVE_KEY,serializeProject(project));lastSaved.current=content;setProjectMessage('Autosaved locally');setProjectError('');}
    catch{setProjectError('Autosave is unavailable or storage is full. Save a project file to keep your work.');}
@@ -58,7 +62,7 @@ function App(){
    const project=parseProject(await file.text());
    // Keep the current project recoverable before replacing it.
    try{localStorage.setItem('orbit.project.before-open.v1',serializeProject(captureRef.current()));}catch{}
-   drag.current=null;engine.draggingLayer=null;engine.restore(project.layers,project.distances);
+   drag.current=null;pinch.current=null;touches.current.clear();engine.draggingLayer=null;engine.restore(project.layers,project.distances);
    setLayers(project.layers);setSelectedId(project.selectedId);setActivePen(0);setBackground(project.background);setShow(project.show);setSpeed(project.speed);setView(project.viewport);setGrid(project.grid);setRunning(false);setFinishing(false);setSnapshots(engine.snapshots());autosaveBlocked.current=false;lastSaved.current='';setProjectError('');setProjectMessage('Project opened · paused');
   }catch(error){setProjectError(`Couldn’t open project. ${error instanceof Error?error.message:'Please try another file.'}`);}
   finally{setOpening(false);if(projectInput.current)projectInput.current.value='';}
@@ -67,6 +71,16 @@ function App(){
   try{const source=localStorage.getItem('orbit.project.before-open.v1');if(!source)throw Error('No previous project is available.');void openProject(new File([source],'previous.orbit'));}catch(error){setProjectError(error instanceof Error?error.message:'Couldn’t recover the previous project.');}
  }
 
+ function closeMobilePanel(){const panel=mobilePanel;setMobilePanel(null);requestAnimationFrame(()=>dock.current?.querySelector<HTMLButtonElement>(`[data-panel="${panel}"]`)?.focus());}
+ useEffect(()=>{
+  setMobileExpanded(false);
+  if(!mobilePanel||!matchMedia(mobileQuery).matches)return;
+  const container=mobilePanel==='project'?projectPanel.current:settingsPanel.current;
+  const body=container?.querySelector<HTMLElement>('.panel-body');if(body)body.scrollTop=0;
+  container?.querySelector<HTMLButtonElement>('.sheet-close')?.focus({preventScroll:true});
+  const escape=(event:KeyboardEvent)=>{if(event.key==='Escape'){event.preventDefault();closeMobilePanel();}};
+  document.addEventListener('keydown',escape);return()=>document.removeEventListener('keydown',escape);
+ },[mobilePanel]);
  function setView(value:Viewport){viewportRef.current=value;setViewport(value);}
  const selected=layers.find(l=>l.id===selectedId)!,s=selected.settings,pens=selected.pens,appearance=appearanceOf(selected);
  const runtime=engine.runtimes.get(selectedId),mesh=runtime?.mesh;
@@ -122,17 +136,37 @@ function App(){
  function move(id:string,index:number){setLayers(old=>moveLayer(old,id,index));}
  function pointerPosition(e:React.PointerEvent<HTMLCanvasElement>):Point|null{return studio.current?.patternAtScreen(e.clientX,e.clientY)??null;}
  function pointerDown(e:React.PointerEvent<HTMLCanvasElement>){
-  if(exportingRef.current||!studio.current||drag.current||![0,1].includes(e.button))return;
+  if(exportingRef.current||!studio.current||![0,1].includes(e.button))return;
+  if(e.pointerType==='touch'){
+   if(touches.current.size>=2)return;
+   touches.current.set(e.pointerId,{x:e.clientX,y:e.clientY});
+   if(touches.current.size===2){
+    const [a,b]=[...touches.current.values()],midpoint={x:(a.x+b.x)/2,y:(a.y+b.y)/2},anchor=studio.current.worldAtScreen(midpoint.x,midpoint.y),basis=studio.current.screenBasis(midpoint.x,midpoint.y);
+    if(!anchor||!basis)return;
+    const current=drag.current;if(current?.kind==='pen'&&current.edited)engine.restart(current.id);
+    pinch.current={viewport:viewportRef.current,distance:Math.max(1,Math.hypot(a.x-b.x,a.y-b.y)),midpoint,anchor,basis,running:current?.running??running,finishing:current?.finishing??finishing};
+    drag.current=null;engine.draggingLayer=null;setRunning(false);setFinishing(false);e.preventDefault();e.currentTarget.setPointerCapture(e.pointerId);return;
+   }
+  }
+  if(drag.current||pinch.current)return;
   const r=engine.runtimes.get(selectedId);if(!r)return;
   const basis=studio.current.screenBasis(e.clientX,e.clientY);if(!basis)return;e.preventDefault();
   const forcePan=e.button===1||spaceHeld.current;let pen=-1,min=24;
   if(!forcePan&&show&&selected.visible)pens.forEach((_,i)=>{const p=studio.current?.penAtScreen(i);if(!p)return;const d=Math.hypot(e.clientX-p.x,e.clientY-p.y);if(d<min){min=d;pen=i;}});
   const kind=forcePan?'pan':pen>=0?'pen':selected.visible&&(tool==='ring'||studio.current.hitFixedCog(e.clientX,e.clientY))?'ring':'pan';
   if(kind==='pen'){setActivePen(pen);engine.draggingLayer=selectedId;}
-  drag.current={kind,id:selectedId,running,finishing,pen,client:{x:e.clientX,y:e.clientY},basis,origin:{...positionOf(selected)},center:{...viewportRef.current.center}};
+  drag.current={edited:false,kind,id:selectedId,running,finishing,pen,client:{x:e.clientX,y:e.clientY},basis,origin:{...positionOf(selected)},center:{...viewportRef.current.center}};
   setRunning(false);setFinishing(false);e.currentTarget.focus({preventScroll:true});e.currentTarget.setPointerCapture(e.pointerId);
  }
  function pointerMove(e:React.PointerEvent<HTMLCanvasElement>){
+  if(touches.current.has(e.pointerId))touches.current.set(e.pointerId,{x:e.clientX,y:e.clientY});
+  const gesturePinch=pinch.current;
+  if(gesturePinch){
+   if(touches.current.size!==2)return;
+   const [a,b]=[...touches.current.values()],midpoint={x:(a.x+b.x)/2,y:(a.y+b.y)/2},dx=midpoint.x-gesturePinch.midpoint.x,dy=midpoint.y-gesturePinch.midpoint.y;
+   const delta={x:gesturePinch.basis.x.x*dx+gesturePinch.basis.y.x*dy,y:gesturePinch.basis.x.y*dx+gesturePinch.basis.y.y*dy};
+   setView(pinchViewport(gesturePinch.viewport,gesturePinch.distance,Math.hypot(a.x-b.x,a.y-b.y),gesturePinch.anchor,delta));return;
+  }
   const gesture=drag.current;if(!gesture)return;
   if(gesture.kind!=='pen'){
    const dx=e.clientX-gesture.client.x,dy=e.clientY-gesture.client.y,delta={x:gesture.basis.x.x*dx+gesture.basis.y.x*dy,y:gesture.basis.x.y*dx+gesture.basis.y.y*dy};
@@ -143,9 +177,13 @@ function App(){
   const r=engine.runtimes.get(gesture.id);if(!r)return;
   const p=pointerPosition(e);if(!p)return;const pose=poseAt(r.track,r.mesh.gear,r.distance,r.layer.settings.outside),q=rotate({x:p.x-pose.center.x,y:p.y-pose.center.y},-pose.angle);
   let x=q.x/r.mesh.gear.a,y=q.y/r.mesh.gear.b;const length=Math.hypot(x,y);if(length>.98){x*=.98/length;y*=.98/length;}
+  gesture.edited=true;
   setLayers(old=>editLayer(old,gesture.id,layer=>({...layer,pens:layer.pens.map((pen,i)=>i===gesture.pen?{...pen,x,y}:pen)})));
  }
- function pointerUp(e:React.PointerEvent<HTMLCanvasElement>){const current=drag.current;if(current){if(current.kind==='pen')engine.restart(current.id);engine.draggingLayer=null;drag.current=null;if(e.currentTarget.hasPointerCapture(e.pointerId))e.currentTarget.releasePointerCapture(e.pointerId);setRunning(current.running);setFinishing(current.finishing);setSnapshots(engine.snapshots());}}
+ function pointerUp(e:React.PointerEvent<HTMLCanvasElement>){
+  touches.current.delete(e.pointerId);
+  if(pinch.current){const previous=pinch.current;if(touches.current.size===0){pinch.current=null;setRunning(previous.running);setFinishing(previous.finishing);setSnapshots(engine.snapshots());}if(e.currentTarget.hasPointerCapture(e.pointerId))e.currentTarget.releasePointerCapture(e.pointerId);return;}
+  const current=drag.current;if(current){if(current.kind==='pen'&&current.edited)engine.restart(current.id);engine.draggingLayer=null;drag.current=null;if(e.currentTarget.hasPointerCapture(e.pointerId))e.currentTarget.releasePointerCapture(e.pointerId);setRunning(current.running);setFinishing(current.finishing);setSnapshots(engine.snapshots());}}
  async function exportPNG(){
   if(!studio.current||exportingRef.current)return;exportingRef.current=true;setExporting(true);setExportError('');
   try{engine.sync(layers);studio.current.render({engine,layers,selectedId,activePen,show,background,viewport,grid});const blob=await studio.current.exportPNG(),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='orbit-material-study.png';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}
@@ -156,29 +194,36 @@ function App(){
  const slider=(label:string,key:keyof Settings,min:number,max:number,step=1,inputMax=max)=><NumericSlider label={label} name={key} min={min} max={max} step={step} inputMax={inputMax} value={Number(s[key])} onChange={value=>update(key,value)}/>;
  const playing=running||finishing;
  const status=selectedBlank?'Blank layer · position the ring, then draw':!selected.visible?'Selected layer hidden':checking?'Checking clearance…':progress===1?'Drawing complete':!clearance?.fits?'Contact needs adjustment':finishing?'Finishing visible layers…':running?'Following the curve':'A moment of stillness';
- return <div className="app">
+ return <div className="app" data-mobile-panel={mobilePanel??'canvas'} data-sheet-expanded={mobileExpanded}>
   <header><a className="brand" href="./">✳ <span>orbit</span></a><div className="project">An exploration in motion <span>LAYERED STUDY · {String(layers.length).padStart(2,'0')}</span></div><button disabled={graphics.state!=='ready'||exporting} onClick={exportPNG}>↓ <span>{exporting?'Saving…':'Save PNG'}</span></button></header>
-  <div className="project-tools"><button onClick={saveProject}>Save project</button><button disabled={opening||exporting} onClick={()=>projectInput.current?.click()}>{opening?'Opening…':'Open project'}</button><details><summary>Recovery</summary><button disabled={opening||exporting} onClick={recoverPrevious}>Restore project from before last open</button><p>Autosave stays in this browser. Project files are portable. Opened projects resume paused.</p></details><span role="status">{projectMessage}</span><input ref={projectInput} type="file" accept=".orbit,.json,application/json" aria-label="Open Orbit project file" hidden onChange={e=>{const file=e.target.files?.[0];if(file)void openProject(file);}}/></div>
+  <div ref={projectPanel} className="project-tools" id="project-panel" aria-label="Project tools"><div className="sheet-heading"><div><strong>Project</strong><small>Save a copy or pick up where you left off</small></div><button className="sheet-close" aria-label="Close project tools" onClick={closeMobilePanel}>×</button></div><button onClick={saveProject}>Save project</button><button disabled={opening||exporting} onClick={()=>projectInput.current?.click()}>{opening?'Opening…':'Open project'}</button><details><summary>Recovery</summary><button disabled={opening||exporting} onClick={recoverPrevious}>Restore project from before last open</button><p>Autosave stays in this browser. Project files are portable. Opened projects resume paused.</p></details><span role="status">{projectMessage}</span><input ref={projectInput} type="file" accept=".orbit,.json,application/json" aria-label="Open Orbit project file" hidden onChange={e=>{const file=e.target.files?.[0];if(file)void openProject(file);}}/></div>
   {projectError&&<p className="project-error" role="alert">{projectError}</p>}
   <main><section className="workspace">
    <div className="canvas-top"><span><i/> MOTION LAB</span><span className="selected-layer-caption">{selected.name} · {s.shape.toLowerCase()} path</span></div>
    <div className="view-tools"><span className="graphics-badge" role="status">{graphics.state==='ready'?graphics.backend:graphics.state==='loading'?'Starting studio…':'Graphics unavailable'}</span></div>
    <div className="placement-tools"><div className="segmented"><button aria-pressed={tool==='pan'} className={tool==='pan'?'selected':''} disabled={exporting} onClick={()=>setTool('pan')}>Pan canvas</button><button aria-pressed={tool==='ring'} className={tool==='ring'?'selected':''} disabled={exporting} onClick={()=>setTool('ring')}>Move ring</button></div><div className="zoom-tools"><button aria-label="Zoom out" disabled={exporting} onClick={()=>setView(zoomViewport(viewportRef.current,1.25))}>−</button><span aria-label="Canvas zoom">{Math.round(310/viewport.extent*100)}%</span><button aria-label="Zoom in" disabled={exporting} onClick={()=>setView(zoomViewport(viewportRef.current,.8))}>＋</button><button disabled={exporting} onClick={fitAll}>Fit all</button></div></div>
-   <div className="grid-tools"><label><input type="checkbox" checked={grid.visible} disabled={exporting} onChange={e=>setGrid(old=>({...old,visible:e.target.checked}))}/> Show grid</label><label><input type="checkbox" checked={grid.snap} disabled={exporting} onChange={e=>setGrid(old=>({...old,snap:e.target.checked,visible:e.target.checked?true:old.visible}))}/> Snap to grid</label><select aria-label="Grid spacing" value={grid.size} disabled={exporting} onChange={e=>setGrid(old=>({...old,size:+e.target.value}))}>{[10,25,50,100].map(n=><option key={n} value={n}>{n} units</option>)}</select></div>
+
    {exportError&&<p className="export-error" role="alert">{exportError}</p>}
-   <div className="canvas-wrap"><canvas key={backendChoice+rendererAttempt} ref={canvas} tabIndex={0} data-tool={tool} data-view-x={viewport.center.x} data-view-y={viewport.center.y} data-view-extent={viewport.extent} data-renderer={graphics.backend} aria-label="GPU artwork canvas with layered material paths and draggable gear pens" onPointerDown={pointerDown} onPointerMove={pointerMove} onPointerUp={pointerUp} onPointerCancel={pointerUp}/>{graphics.state!=='ready'&&<div className="graphics-message" role="status">{graphics.state==='loading'?'Preparing your studio…':<><p>{graphics.message}</p><button onClick={()=>setRendererAttempt(old=>old+1)}>Retry graphics</button></>}</div>}<div className="canvas-caption">{exporting?'Saving your material study…':!selected.visible?'This layer is hidden. Show it to edit pens.':tool==='ring'?'Drag to position this layer’s ring.':show?'Drag canvas to pan · blue ring to move · colored points to edit pens.':'Drag canvas to pan · wheel to zoom.'}</div></div>
+   <div className="canvas-wrap"><canvas key={backendChoice+rendererAttempt} ref={canvas} tabIndex={0} data-tool={tool} data-view-x={viewport.center.x} data-view-y={viewport.center.y} data-view-extent={viewport.extent} data-renderer={graphics.backend} aria-label="GPU artwork canvas with layered material paths and draggable gear pens" onPointerDown={pointerDown} onPointerMove={pointerMove} onPointerUp={pointerUp} onPointerCancel={pointerUp} onLostPointerCapture={pointerUp}/>{graphics.state!=='ready'&&<div className="graphics-message" role="status">{graphics.state==='loading'?'Preparing your studio…':<><p>{graphics.message}</p><button onClick={()=>setRendererAttempt(old=>old+1)}>Retry graphics</button></>}</div>}<div className="canvas-caption">{exporting?'Saving your material study…':!selected.visible?'This layer is hidden. Show it to edit pens.':tool==='ring'?'Drag to position this layer’s ring.':show?'Drag canvas to pan · blue ring to move · colored points to edit pens.':'Drag canvas to pan · pinch or scroll to zoom.'}</div></div>
    <div className="transport"><button className="play" disabled={exporting||(!selectedBlank&&!playing&&!canFinish)} onClick={()=>{if(selectedBlank){beginSelected();return;}if(finishing){setFinishing(false);setRunning(false);}else setRunning(!running);}}>{selectedBlank?'▶ Draw layer':playing?'Ⅱ Pause':'▶ Play'}</button><button title="Restart selected layer" aria-label="Restart selected layer" disabled={exporting} onClick={restartSelected}>↺</button><div className="progress"><div><span>{status}</span><span>{(progress*s.turns).toFixed(1)} / {s.turns} laps</span></div><progress aria-label="Selected layer progress" value={progress} max={1}/></div><label className="speed">Speed<select aria-label="Drawing speed" value={speed} onChange={e=>setSpeed(+e.target.value)}>{[.25,.5,1,2,4,8,16,32,64].map(n=><option key={n} value={n}>{n}×</option>)}</select></label><button disabled={exporting||(!finishing&&!canFinish)} title="Finish all unfinished visible layers" onClick={()=>{setFinishing(!finishing);setRunning(false);}}>{finishing?'Cancel finish':'Finish'}</button></div>
-   <div className="underbar"><label><input type="checkbox" checked={show} onChange={e=>setShow(e.target.checked)}/> Show mechanism</label><span>{mesh?`${mesh.trackCount} : ${mesh.gearCount} teeth · `:''}playback controls visible layers</span></div>
-  </section><aside className={mobileOpen?'open':''}><button className="sheet-handle" onClick={()=>setMobileOpen(!mobileOpen)}>Explore your pattern {mobileOpen?'⌄':'⌃'}</button><div className="panel-body" inert={exporting}>
+
+  </section><aside ref={settingsPanel} className="settings-panel" id="settings-panel" aria-label="Pattern settings"><div className="sheet-heading"><div><strong>{mobilePanel==='layers'?'Layers & placement':mobilePanel==='pens'?'Pens & paper':'Pattern & material'}</strong><small>{selected.name}</small></div><div className="sheet-actions"><button className="sheet-expand" aria-label={mobileExpanded?'Reduce settings panel':'Expand settings panel'} aria-expanded={mobileExpanded} onClick={()=>setMobileExpanded(!mobileExpanded)}>↕</button><button className="sheet-close" aria-label="Close settings" onClick={closeMobilePanel}>×</button></div></div><div className="panel-body" inert={exporting}>
+   <div className="panel-layers">
    <LayerPanel layers={layers} selectedId={selectedId} snapshots={snapshots} engine={engine} select={select} add={add} duplicate={duplicate} remove={remove} move={move} edit={change}/>
    <LayerPosition key={selectedId} position={positionOf(selected)} onChange={point=>place(selectedId,point)} centerInView={()=>place(selectedId,viewportRef.current.center)}/>
+   <div className="grid-tools"><label><input type="checkbox" checked={grid.visible} disabled={exporting} onChange={e=>setGrid(old=>({...old,visible:e.target.checked}))}/> Show grid</label><label><input type="checkbox" checked={grid.snap} disabled={exporting} onChange={e=>setGrid(old=>({...old,snap:e.target.checked,visible:e.target.checked?true:old.visible}))}/> Snap to grid</label><select aria-label="Grid spacing" value={grid.size} disabled={exporting} onChange={e=>setGrid(old=>({...old,size:+e.target.value}))}>{[10,25,50,100].map(n=><option key={n} value={n}>{n} units</option>)}</select></div>
+   <div className="underbar"><label><input type="checkbox" checked={show} onChange={e=>setShow(e.target.checked)}/> Show mechanism</label><span>{mesh?`${mesh.trackCount} : ${mesh.gearCount} teeth · `:''}playback controls visible layers</span></div>
+   </div><div className="panel-pattern">
    <section className="control-section material-panel" aria-label="Layer material"><div className="section-title">MATERIAL / SELECTED LAYER</div><div className="segmented"><button aria-pressed={appearance.kind==='ink'} className={appearance.kind==='ink'?'selected':''} onClick={()=>changeAppearance({kind:'ink'})}>Ink</button><button aria-pressed={appearance.kind==='wire'} className={appearance.kind==='wire'?'selected':''} onClick={()=>changeAppearance({kind:'wire'})}>Metal wire</button></div>{appearance.kind==='wire'&&<><NumericSlider label="Wire diameter" name="wire-diameter" min={.5} max={10} step={.1} value={appearance.diameter} onChange={diameter=>changeAppearance({diameter})}/><label className="material-finish">Metal finish<select aria-label="Metal finish" value={appearance.finish} onChange={e=>changeAppearance({finish:e.target.value as Appearance['finish']})}><option value="colors">Pen colors</option><option value="copper">Copper</option><option value="silver">Silver</option><option value="gold">Gold</option></select></label><NumericSlider label="Surface roughness" name="roughness" min={.08} max={.8} step={.01} value={appearance.roughness} onChange={roughness=>changeAppearance({roughness})}/></>}<p className="control-hint">Materials keep your drawing progress. Layers are stacked in height; self-crossings are joined visually.</p></section>
    <section className="control-section"><div className="section-title">01 / THE MECHANISM</div><label className="field-title">Fixed path</label><div className="shape-grid">{shapes.map((shape,i)=><button className={s.shape===shape?'selected':''} key={shape} onClick={()=>update('shape',shape)}><span>{icons[i]}</span>{shape}</button>)}</div><label className="field-title">Moving gear</label><div className="segmented">{['Circle','Oval'].map(g=><button className={s.gear===g?'selected':''} key={g} onClick={()=>update('gear',g)}>{g==='Circle'?'◯':'⬭'} {g}</button>)}</div><label className="field-title">Contact</label><div className="segmented"><button className={!s.outside?'selected':''} onClick={()=>update('outside',false)}>Inside</button><button className={s.outside?'selected':''} onClick={()=>update('outside',true)}>Outside</button></div>
     {slider('Gear radius','size',8,240)}<p className="mesh-readout" role="status">{mesh?`${mesh.trackCount} path teeth · ${mesh.gearCount} gear teeth`: 'Preparing mechanism…'}<br/>{mesh?`Actual radius ${mesh.gear.a.toFixed(2)} · pitch ${mesh.pitch.toFixed(2)}`:''}</p>{slider('Tooth spacing','toothPitch',4,36)}{s.gear==='Oval'&&slider('Oval aspect ratio','aspect',.2,1,.01)}{!['Circle','Oval','Flower'].includes(s.shape)&&slider('Corner rounding','rounding',.02,.45,.01)}{['Star','Flower','Rounded polygon'].includes(s.shape)&&slider('Points / petals','detail',3,16)}{slider('Revolutions','turns',1,250,1,MAX_REVOLUTIONS)}<div className="cycle-control"><span>Full cycle: {cycleLaps} {cycleLaps===1?'lap':'laps'}</span><button disabled={!mesh} onClick={()=>update('turns',cycleLaps)}>Use full cycle</button></div><p className="control-hint">Type up to 10,000 laps. Increasing the duration continues this layer’s drawing.</p>
     {clearance?.state==='error'&&<div className="warning" role="status">Couldn’t check contact. Change a mechanism setting to retry.</div>}{clearance?.state==='ready'&&!clearance.fits&&<div className="warning" role="status">{clearance.pitchFits?'The teeth have insufficient clearance. Try finer tooth spacing, a rounder gear, or a smaller radius.':'This gear intersects the path. Reduce its radius, increase corner rounding, or try outside contact.'} This layer is paused.</div>}
    </section>
+   </div><div className="panel-pens">
    <section className="control-section"><div className="section-title">02 / MAKE YOUR MARK</div><div className="pen-list">{pens.map((pen,i)=><div className={'pen-row '+(activePen===i?'active':'')} key={i}><button onClick={()=>setActivePen(i)}>Pen {String(i+1).padStart(2,'0')}</button><input aria-label={'Pen '+(i+1)+' color'} type="color" value={pen.color} onChange={e=>updatePens(old=>old.map((p,j)=>i===j?{...p,color:e.target.value}:p))}/><button aria-label={'Remove pen '+(i+1)} disabled={pens.length===1} onClick={()=>{updatePens(old=>old.filter((_,j)=>j!==i));setActivePen(0);}}>×</button></div>)}</div><button className="add-pen" disabled={pens.length>=6} onClick={()=>{updatePens(old=>[...old,{x:.3,y:-.5,color:['#9c7baf','#c89d4a','#5d8971','#457caa'][Math.max(0,old.length-2)%4]}]);setActivePen(pens.length);}}>＋ Add a pen</button><label className="background">Paper color<input aria-label="Paper color" type="color" value={background} onChange={e=>setBackground(e.target.value)}/></label><details><summary>About this motion proof</summary><p>Each layer has its own mechanism, pens, and drawing progress. Play and Finish affect unfinished visible layers. Hidden layers pause; only the selected layer’s mechanism is shown.</p><p>Both outlines use equal tooth spacing and whole tooth counts. Gear size snaps to the closest compatible count. Noncircular tooth contact and sampled clearance checks remain approximate. The studio prefers WebGPU and automatically falls back to WebGL2. Project files and local autosave preserve layers, placement, materials, and drawing progress. Undo is not implemented yet.</p></details><details className="graphics-settings"><summary>Graphics compatibility</summary><label>Renderer<select aria-label="Graphics renderer" value={backendChoice} onChange={e=>setBackendChoice(e.target.value as 'auto'|'webgl')}><option value="auto">Automatic · WebGPU preferred</option><option value="webgl">WebGL2 compatibility</option></select></label></details></section>
+   </div>
   </div></aside></main>
+  <nav ref={dock} className="mobile-dock" aria-label="Studio tools">{(['layers','pattern','pens','project'] as const).map((panel,i)=><button key={panel} data-panel={panel} aria-expanded={mobilePanel===panel} aria-controls={panel==='project'?'project-panel':'settings-panel'} className={mobilePanel===panel?'selected':''} onClick={()=>mobilePanel===panel?closeMobilePanel():setMobilePanel(panel)}><span aria-hidden="true">{['▱','✳','✎','↥'][i]}</span>{['Layers','Pattern','Pens','Project'][i]}</button>)}</nav>
  </div>;
 }
 createRoot(document.getElementById('root')!).render(<App/>);

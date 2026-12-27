@@ -3,7 +3,7 @@ import {strict as assert} from 'node:assert';
 import {createLayer,createBlankLayer,duplicateLayer,layerEditKind} from './layers';
 import {LayerEngine} from './LayerEngine';
 import {appearanceOf} from './appearance';
-import {snapPoint,fitViewport,zoomViewport,gridSegments,positionOf,initialGrid} from './placement';
+import {snapPoint,fitViewport,zoomViewport,pinchViewport,gridSegments,positionOf,initialGrid} from './placement';
 function ready(engine:LayerEngine){for(const runtime of engine.runtimes.values())runtime.clearance={state:'ready',fits:true,pitchFits:true};}
 test('ink is the initial style and the fallback for legacy layer data',()=>{
  const layer=createLayer();assert.equal(appearanceOf(layer).kind,'ink');assert.equal(appearanceOf({...layer,appearance:undefined}).kind,'ink');
@@ -40,4 +40,12 @@ test('zoom keeps an anchor at the same projected position',()=>{
 test('grid lines remain on a world lattice and stay bounded when zoomed out',()=>{
  const grid=gridSegments({center:{x:-317,y:222},extent:10_000},2,10);assert.ok(grid.minor.length+grid.major.length<800);
  for(const point of [...grid.minor,...grid.major]){assert.ok(Math.abs(point.x/grid.step-Math.round(point.x/grid.step))<1e-8);assert.ok(Math.abs(point.y/grid.step-Math.round(point.y/grid.step))<1e-8);}
+});
+
+test('pinching preserves the anchor while moving the midpoint pans at the new scale',()=>{
+ const view={center:{x:100,y:50},extent:300},anchor={x:200,y:-50};
+ const zoomed=pinchViewport(view,100,200,anchor,{x:0,y:0});assert.equal(zoomed.extent,150);assert.deepEqual(zoomed.center,{x:150,y:0});
+ const panned=pinchViewport(view,100,200,anchor,{x:20,y:-40});assert.deepEqual(panned.center,{x:140,y:20});
+ assert.equal(pinchViewport(view,100,100000,anchor,{x:0,y:0}).extent,40);
+ assert.ok(Number.isFinite(pinchViewport(view,0,0,anchor,{x:0,y:0}).extent));
 });
